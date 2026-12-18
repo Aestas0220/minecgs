@@ -1479,21 +1479,27 @@
     }
     .progress-card__head {
       display: flex;
-      align-items: flex-end;
+      align-items: baseline;
       justify-content: space-between;
+      gap: 12px;
+    }
+    .progress-card__intro {
+      display: flex;
+      align-items: baseline;
       flex-wrap: wrap;
-      gap: 8px 16px;
+      gap: 2px 12px;
     }
     .progress-card__title {
       margin: 0;
       color: var(--md-sys-color-on-surface);
     }
-    .progress-card__sub {
-      margin: 4px 0 0;
-      max-width: 40ch;
+    .progress-card__date { font-variant-numeric: tabular-nums; }
+    .progress-card__date, .progress-card__sub {
+      margin: 0;
       color: var(--md-sys-color-on-surface-variant);
       transition: color var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-standard);
     }
+    .progress-card__sub { margin-top: 8px; text-wrap: pretty; }
     .progress-card__pct {
       margin: 0;
       display: flex;
@@ -1716,6 +1722,7 @@
     .todo-list__label {
       flex: 1 1 auto;
       margin: 0;
+      text-wrap: pretty;
       color: var(--md-list-item-label-text-color);
       transition: color var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-standard);
     }
@@ -1723,6 +1730,7 @@
       color: var(--md-sys-color-on-surface-variant);
     }
     .todo-list__status {
+      flex: none;
       margin: 0;
       color: var(--md-list-item-trailing-supporting-text-color);
       transition: color var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-standard);
@@ -1996,14 +2004,13 @@
       .hero__subtitle-separator { margin-inline: 0.35em; }
       html[lang="en"] .tabs { padding-inline: 4px; }
       html[lang="en"] .tabs__tab { min-width: 0; padding-inline: 8px; font-size: 12px; }
-      html[lang="en"] .seg__btn { padding-inline: 4px; font-size: 12px; }
-      html[lang="en"] .clp__trigger { display: grid; grid-template-columns: minmax(0, 1fr) 24px; column-gap: 12px; row-gap: 4px; }
-      html[lang="en"] .clp__label { grid-column: 1; grid-row: 1; }
-      html[lang="en"] .clp__meta { grid-column: 1; grid-row: 2; white-space: normal; }
-      html[lang="en"] .clp__chev { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+      .progress-card { padding: 16px; }
+      .seg__btn { padding-inline: 4px; }
+      html[lang="en"] .seg__btn { font-size: 12px; }
+      html[lang="en"] .seg__btn[data-filter="all"] { flex-grow: .6; }
       .todo-list__item { gap: 12px; padding-block: 8px; }
       .todo-list__label { min-width: 0; }
-      .todo-list__status { flex: 0 0 auto; font-size: 12px; }
+      .todo-list__status { font-size: 12px; }
       /* 手机字阶自适应：headline-large 降到 headline-small 档 */
       .section-kicker h2 {
         --md-typescale-headline-large-font-size: var(--md-typescale-headline-small-font-size);
@@ -2013,6 +2020,18 @@
       .hero__actions .btn { flex: 1 1 100%; }
       .tabs__tab { min-width: 44px; padding: 0 10px; }
       .fab-dock { --fab-safe: 16px; }   /* 手机安全边距 */
+    }
+    @media (max-width: 480px) {
+      html[lang="en"] .clp__trigger { gap: 6px; padding-inline: 4px; }
+      html[lang="en"] .todo-list__item:not([hidden]) {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: start;
+        row-gap: 2px;
+        padding-block: 12px;
+      }
+      html[lang="en"] .todo-box { margin-top: 3px; }
+      html[lang="en"] .todo-list__status { grid-column: 2; }
     }
 
     html.is-short-wide .hero__stage { padding-top: calc(var(--nav-h) + var(--viewport-safe-top) + 12px); }

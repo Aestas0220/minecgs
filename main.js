@@ -788,7 +788,8 @@
       var active = shape("path", "lp__active");
       var stop = shape("circle", "lp__stop");
       var width = 0, mid = 0, amp = 0, len = 0;
-      var value = 15, shown = 0, frame = 0;
+      var value = Math.max(0, Math.min(100, num(lp.getAttribute("aria-valuenow"))));
+      var shown = 0, frame = 0;
       function num(v) { return parseFloat(v) || 0; }
       function waveY(x) { return mid - amp * Math.sin((x / len) * Math.PI * 2); }
       function waveD(w, mid, amp, len) {
@@ -839,8 +840,6 @@
         svg.setAttribute("viewBox", "0 0 " + width + " " + H);
         track.setAttribute("d", waveD(width, mid, amp, len));
         stop.setAttribute("r", String(num(cs.getPropertyValue("--md-linear-progress-stop-indicator-size")) / 2));
-        var parsed = parseFloat(cs.getPropertyValue("--lp-value"));
-        value = Math.max(0, Math.min(100, isFinite(parsed) ? parsed : 15));
         draw(shown);
         if (!frame) reveal();
       }

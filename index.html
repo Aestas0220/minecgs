@@ -8,11 +8,11 @@
   <link rel="icon" type="image/png" href="favicon.png?v=107" sizes="256x256" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=107" sizes="180x180" />
   <meta name="description" content="MineCGS —— 以 1:2 比例在 Minecraft 中严谨复刻广东碧桂园学校校园的学生自发项目。" />
-  <link rel="stylesheet" href="fonts/jinshu.css?v=144" />
-  <link rel="preload" href="fonts/jinshu-light.woff2?v=144" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="fonts/jinshu.css?v=145" />
+  <link rel="preload" href="fonts/jinshu-light.woff2?v=145" as="font" type="font/woff2" crossorigin />
   <!-- ?v= 资源版本号：发布站无缓存响应头时击穿浏览器启发式缓存，改版即换号 -->
   <link rel="preload" href="image.avif?v=140" as="image" type="image/avif" fetchpriority="high" />
-  <link rel="stylesheet" href="style.min.css?v=144" />
+  <link rel="stylesheet" href="style.min.css?v=145" />
 
 </head>
 <body>
@@ -159,7 +159,7 @@
             当前进度
           </span>
           <h2 class="headline-large">地图预览</h2>
-          <p class="body-large">内嵌地图预览，可以直接在网页里漫游已经建好的部分。可拖动旋转、滚轮缩放；若浏览器鼠标手势占用右键，按住 Alt+左键拖动即可旋转视角。</p>
+          <p class="body-large">地图展示当前的校园模型，包含尚未核实的区域。拖动可旋转视角，滚轮可缩放。若右键与浏览器手势冲突，可按住 Alt 和鼠标左键拖动。</p>
         </div>
 
         <div class="progress__frame-wrap reveal" data-delay="1">
@@ -188,15 +188,16 @@
         <div class="progress-card reveal" data-delay="3">
           <div class="progress-card__head">
             <div class="progress-card__intro">
-              <p class="progress-card__title title-large">建造进度</p>
-              <p class="progress-card__sub body-medium">保守估算的完成度，建造清单随后续测绘持续更新。</p>
+              <h3 class="progress-card__title title-large">建造进度</h3>
+              <time class="progress-card__date body-medium" datetime="2026-12-18">2026.12.18</time>
             </div>
-            <p class="progress-card__pct headline-large"><span class="progress-card__num">15</span><span class="progress-card__unit label-large">%</span></p>
+            <p class="progress-card__pct headline-large"><span class="progress-card__num">33</span><span class="progress-card__unit label-large">%</span></p>
           </div>
+          <p id="progressBasis" class="progress-card__sub body-medium">按清单中已完成的项目占比估算。内饰和缺少实景依据的部分均列为未完成。</p>
 
-          <!-- MD3 Expressive Wavy Linear Progress Indicator · determinate 15%
+          <!-- MD3 Expressive Wavy Linear Progress Indicator · determinate
                （波浪 track + 波浪 active + 末端 stop 圆点；path 由 main.js 按容器宽度生成） -->
-          <div class="lp lp--wavy" style="--lp-value: 15%" role="progressbar" aria-label="整体建造进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15">
+          <div class="lp lp--wavy" role="progressbar" aria-describedby="progressBasis" aria-label="整体建造进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33">
             <svg class="lp__svg" aria-hidden="true" focusable="false"></svg>
           </div>
 
@@ -204,7 +205,7 @@
           <div class="clp">
             <button class="clp__trigger" type="button" aria-expanded="false" aria-controls="clpPanel">
               <span class="clp__label label-large">建造清单</span>
-              <span class="clp__meta body-medium">11 项 · 2 项已完成</span>
+              <span class="clp__meta body-medium">已完成 8 / 24 项</span>
               <!-- Material Symbols Rounded · expand_more -->
               <svg class="clp__chev" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"/></svg>
             </button>
@@ -215,7 +216,7 @@
           <div class="seg" role="radiogroup" aria-label="按状态筛选建造清单">
             <button class="seg__btn label-large is-selected" type="button" role="radio" aria-checked="true" data-filter="all">
               <!-- Material Symbols Rounded · check（与勾选框同一 path） -->
-              <svg class="seg__check" viewBox="0 -960 960 960" aria-hidden="true"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg>
+              <svg class="seg__check" viewBox="0 -960 960 960" aria-hidden="true"><path id="checkMark" d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg>
               <span>全部</span>
             </button>
             <button class="seg__btn label-large" type="button" role="radio" aria-checked="false" data-filter="done">
@@ -231,59 +232,124 @@
           <!-- MD3 Checkbox 清单（状态展示：勾选=已完成） -->
           <ul class="todo-list" aria-label="建造清单">
             <li class="todo-list__item is-done">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">大门 · 外立面</span>
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">正门 · 门楼与进出栏杆</span>
               <span class="todo-list__status body-medium">已完成</span>
             </li>
             <li class="todo-list__item is-done">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">行政楼 · 外立面</span>
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">行政楼 · 东西两翼外立面</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">小学部 · 钟楼与架空层</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">小学部 · 球场与游乐区布局</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">少年宫 · 弧廊与退台轮廓</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">国际高中楼 · 中庭弧形天桥</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">东操场 400 米、西操场 200 米跑道</span>
+              <span class="todo-list__status body-medium">已完成</span>
+            </li>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">星月山 · 牌坊与环山步道走向</span>
               <span class="todo-list__status body-medium">已完成</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">小学部</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">幼儿园 · 主楼与庭院</span>
               <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">初中部</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">初中部 · 北翼与楼前广场</span>
               <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">山体</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">国际高中楼 · 两翼与钟塔</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">AP 楼</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">AP 楼 · 拱窗与弧廊</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">国际高中楼</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">体育馆与游泳馆 · 外立面</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">少年宫</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">学生宿舍与餐厅 · 外立面</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">两个操场</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">教职工宿舍 · 外立面</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">剧院</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">明日之星广场、校道与雨棚</span>
+              <span class="todo-list__status body-medium">在建中</span>
             </li>
             <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><path d="m378-332 363-363q9.27-9 21.64-9 12.36 0 21.36 9.05 9 9.06 9 21.5 0 12.45-9 21.45L399-267q-9 9-21 9t-21-9L175-449q-9-9.07-8.5-21.53.5-12.47 9.55-21.47 9.06-9 21.5-9 12.45 0 21.45 9l159 160Z"/></svg></span>
-              <span class="todo-list__label body-large">宿舍</span>
-              <span class="todo-list__status body-medium">待建</span>
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">星月山 · 田园与拓展基地</span>
+              <span class="todo-list__status body-medium">在建中</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">校外街巷、河道与跨河桥</span>
+              <span class="todo-list__status body-medium">在建中</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">歌剧院 · 外立面与广场</span>
+              <span class="todo-list__status body-medium">待核实</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">星月山亭址与西北山体高程</span>
+              <span class="todo-list__status body-medium">待核实</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">周边住宅 · 层数与背立面</span>
+              <span class="todo-list__status body-medium">待核实</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">各学部 · 教室与走廊内饰</span>
+              <span class="todo-list__status body-medium">待核实</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">少年宫 · 退台尺寸与教室分隔</span>
+              <span class="todo-list__status body-medium">待核实</span>
+            </li>
+            <li class="todo-list__item">
+              <span class="todo-box" aria-hidden="true"></span>
+              <span class="todo-list__label body-large">行政楼、宿舍与餐厅 · 内饰</span>
+              <span class="todo-list__status body-medium">待核实</span>
             </li>
           </ul>
 
@@ -391,8 +457,8 @@
   <!-- Material 角色在构建时生成，访问时只加载固定令牌。 -->
   <script defer src="theme-tokens.js?v=140"></script>
   <!-- 站点逻辑：主题切换与页面交互。 -->
-  <script defer src="i18n.min.js?v=144"></script>
-  <script defer src="main.min.js?v=140"></script>
+  <script defer src="i18n.min.js?v=145"></script>
+  <script defer src="main.min.js?v=145"></script>
   <script>
     /* 仅诊断链接启用，不影响正常访问。 */
     if (new URLSearchParams(location.search).get("diagnose") === "layers") {
