@@ -29,7 +29,7 @@ assert(start >= 0 && end > start);
 assert(!/stroke-dash|pathLength|getTotalLength/.test(code.replace(/\/\*[\s\S]*?\*\//g, '')));
 let checks = 0;
 for (const width of [320, 768, 1024, 1366]) {
-  for (const value of ['0', String(current), '50', '100', '-5', '120', 'invalid']) {
+  for (const value of new Set(['0', '33', String(current), '50', '100', '-5', '120', 'invalid'])) {
     for (const reduced of [false, true]) {
       let resize, mutation, visible = false, frameId = 0, now = 0;
       const frames = new Map(), children = [];

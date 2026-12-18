@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="favicon.png?v=107" sizes="256x256" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=107" sizes="180x180" />
   <meta name="description" content="MineCGS —— 以 1:2 比例在 Minecraft 中严谨复刻广东碧桂园学校校园的学生自发项目。" />
-  <link rel="stylesheet" href="fonts/jinshu.css?v=145" />
-  <link rel="preload" href="fonts/jinshu-light.woff2?v=145" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="fonts/jinshu.css?v=146" />
+  <link rel="preload" href="fonts/jinshu-light.woff2?v=146" as="font" type="font/woff2" crossorigin />
   <!-- ?v= 资源版本号：发布站无缓存响应头时击穿浏览器启发式缓存，改版即换号 -->
   <link rel="preload" href="image.avif?v=140" as="image" type="image/avif" fetchpriority="high" />
   <link rel="stylesheet" href="style.min.css?v=145" />
@@ -191,13 +191,13 @@
               <h3 class="progress-card__title title-large">建造进度</h3>
               <time class="progress-card__date body-medium" datetime="2026-12-18">2026.12.18</time>
             </div>
-            <p class="progress-card__pct headline-large"><span class="progress-card__num">33</span><span class="progress-card__unit label-large">%</span></p>
+            <p class="progress-card__pct headline-large"><span class="progress-card__num">50</span><span class="progress-card__unit label-large">%</span></p>
           </div>
-          <p id="progressBasis" class="progress-card__sub body-medium">按清单中已完成的项目占比估算。内饰和缺少实景依据的部分均列为未完成。</p>
+          <p id="progressBasis" class="progress-card__sub body-medium">校园主体框架已建成。清单各项等权，内饰和未经核实的部分均计为未完成。</p>
 
           <!-- MD3 Expressive Wavy Linear Progress Indicator · determinate
                （波浪 track + 波浪 active + 末端 stop 圆点；path 由 main.js 按容器宽度生成） -->
-          <div class="lp lp--wavy" role="progressbar" aria-describedby="progressBasis" aria-label="整体建造进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33">
+          <div class="lp lp--wavy" role="progressbar" aria-describedby="progressBasis" aria-label="整体建造进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
             <svg class="lp__svg" aria-hidden="true" focusable="false"></svg>
           </div>
 
@@ -205,7 +205,7 @@
           <div class="clp">
             <button class="clp__trigger" type="button" aria-expanded="false" aria-controls="clpPanel">
               <span class="clp__label label-large">建造清单</span>
-              <span class="clp__meta body-medium">已完成 8 / 24 项</span>
+              <span class="clp__meta body-medium">已完成 12 / 24 项</span>
               <!-- Material Symbols Rounded · expand_more -->
               <svg class="clp__chev" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"/></svg>
             </button>
@@ -271,55 +271,55 @@
               <span class="todo-list__label body-large">星月山 · 牌坊与环山步道走向</span>
               <span class="todo-list__status body-medium">已完成</span>
             </li>
-            <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"></span>
-              <span class="todo-list__label body-large">幼儿园 · 主楼与庭院</span>
-              <span class="todo-list__status body-medium">在建中</span>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">幼儿园 · 蓝顶主楼与庭院布局</span>
+              <span class="todo-list__status body-medium">已完成</span>
             </li>
-            <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"></span>
-              <span class="todo-list__label body-large">初中部 · 北翼与楼前广场</span>
-              <span class="todo-list__status body-medium">在建中</span>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">初中部 · 北翼与楼前广场布局</span>
+              <span class="todo-list__status body-medium">已完成</span>
             </li>
-            <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"></span>
-              <span class="todo-list__label body-large">国际高中楼 · 两翼与钟塔</span>
-              <span class="todo-list__status body-medium">在建中</span>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
+              <span class="todo-list__label body-large">国际高中楼 · 两翼与钟塔外形</span>
+              <span class="todo-list__status body-medium">已完成</span>
             </li>
-            <li class="todo-list__item">
-              <span class="todo-box" aria-hidden="true"></span>
+            <li class="todo-list__item is-done">
+              <span class="todo-box" aria-hidden="true"><svg viewBox="0 -960 960 960"><use href="#checkMark"/></svg></span>
               <span class="todo-list__label body-large">AP 楼 · 拱窗与弧廊</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">已完成</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">体育馆与游泳馆 · 外立面</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">学生宿舍与餐厅 · 外立面</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">教职工宿舍 · 外立面</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">明日之星广场、校道与雨棚</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">星月山 · 田园与拓展基地</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
               <span class="todo-list__label body-large">校外街巷、河道与跨河桥</span>
-              <span class="todo-list__status body-medium">在建中</span>
+              <span class="todo-list__status body-medium">待细化</span>
             </li>
             <li class="todo-list__item">
               <span class="todo-box" aria-hidden="true"></span>
@@ -457,7 +457,7 @@
   <!-- Material 角色在构建时生成，访问时只加载固定令牌。 -->
   <script defer src="theme-tokens.js?v=140"></script>
   <!-- 站点逻辑：主题切换与页面交互。 -->
-  <script defer src="i18n.min.js?v=145"></script>
+  <script defer src="i18n.min.js?v=146"></script>
   <script defer src="main.min.js?v=145"></script>
   <script>
     /* 仅诊断链接启用，不影响正常访问。 */
