@@ -22,13 +22,18 @@ function fail(error){
   if(failed)return
   failed=true;clear();postMessage({error:String(error)})
 }
-async function setup(name){
+let blobs
+async function setup(name,loaded){
   file='media/'+name+'.mp4'
   if(typeof VideoDecoder!=='function')throw Error('No WebCodecs')
-  const res=await fetch('media/'+name+'.json')
-  if(!res.ok)throw Error('Index '+res.status)
-  parts=res.headers.get('X-MineCGS-Parts')==='1'
-  const config=await res.json()
+  let config=loaded?.meta
+  blobs=loaded?.blobs
+  if(!config){
+    const res=await fetch('media/'+name+'.json')
+    if(!res.ok)throw Error('Index '+res.status)
+    parts=res.headers.get('X-MineCGS-Parts')==='1'
+    config=await res.json()
+  }
   settings={codec:config.codec,codedWidth:config.width,codedHeight:config.height,optimizeForLatency:true}
   // AV1 carries its sequence header in every keyframe. Only AVC uses avcC.
   if(config.avcC)settings.description=Uint8Array.from(atob(config.avcC),s=>s.charCodeAt(0))
@@ -63,6 +68,7 @@ function bytesFor(frame){
     // Range entries are managed here. Mixing an interrupted portrait response
     // with a fresh landscape request in the HTTP cache can abort a rotation.
     const clip=meta.clips?.[base/segment]
+    if(blobs)return {data:await blobs[base/segment].arrayBuffer(),start:start-clip[1]}
     const res=clip
       ? await fetch('media/'+clip[0],{signal:controller.signal})
       : parts
@@ -153,7 +159,7 @@ async function pump(){
   finally{active=false}
 }
 onmessage=({data})=>{
-  if(data.init){wanted=data.frame;touring=data.touring;setup(data.init).catch(fail);return}
+  if(data.init){wanted=data.frame;touring=data.touring;setup(data.init,data.loaded).catch(fail);return}
   if(data.touring!==undefined){
     touring=data.touring
     if(touring&&meta&&!failed&&!paused)prefetch()

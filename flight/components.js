@@ -100,7 +100,7 @@
       <button data-open="credits">制作与致谢</button></div>
       <a class="up" href="#${guide?'top':'hero'}"><span>回到顶部</span>${svg('up')}</a>
     </div>`
-  for(const el of document.querySelectorAll('dialog')) el.insertAdjacentHTML('afterbegin',`<button class="dismiss" aria-label="关闭" data-close>${svg('close')}</button>`)
+  for(const el of document.querySelectorAll('dialog:not(#arrival)')) el.insertAdjacentHTML('afterbegin',`<button class="dismiss" aria-label="关闭" data-close>${svg('close')}</button>`)
   document.querySelectorAll('svg:not([aria-hidden])').forEach(el=>el.setAttribute('aria-hidden','true'))
   document.querySelectorAll('.menu>a,.menu>button').forEach((el,i)=>el.dataset.number=String(i+1).padStart(2,'0'))
   if(guide)return

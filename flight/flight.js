@@ -1,5 +1,6 @@
-(() => {
+(async () => {
   'use strict'
+  if(document.querySelector('#arrival').open)await window.Film.arrive()
   const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s))
   const doc=document.documentElement, pin=$('.pin'),story=$('.journey'),header=$('#topbar'),join=$('#join')
   const opening=$('.opening'),sky=$('.sky'),lock=$('.lockup'),openingNav=$('.opening-nav')

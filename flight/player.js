@@ -10,7 +10,9 @@
   let worker=null,last=-1,target=0,watchdog,bufferWait,playing=false,ready=false
   let source='',nativeOnly=params.get('player')==='video'||!ctx||!window.Worker||location.protocol==='file:'
   let receive=()=>{},forced=false,touring=false
-  const preferAV1=params.get('codec')!=='h264'&&!!native.canPlayType('video/mp4; codecs="av01.0.09M.08"')
+  let preferAV1=params.get('codec')!=='h264'&&!!native.canPlayType('video/mp4; codecs="av01.0.09M.08"')
+  let loaded
+  const prepared=()=>loaded?.name===rendition()?loaded:null
   let av1=preferAV1
   const rendition=()=>source+(av1?'-av':'')
   const variant=()=>matchMedia('(max-aspect-ratio: 1/1)').matches?'tall':'wide'
@@ -76,9 +78,11 @@
       return found.request
     }
     const item={controller:new AbortController()}
+    const blob=prepared()?.blobs[start/span]
     const [name,head]=clips.files[start/span]
     const length=clips.offsets[Math.min(start+span,end+1)]-clips.offsets[start]+head
     async function load(){
+      if(blob)return item.url=URL.createObjectURL(blob)
       const response=await fetch('media/'+name,{signal:item.controller.signal})
       if(response.status>=500)throw new TypeError('Film '+response.status)
       if(!response.ok)throw Error('Film '+response.status)
@@ -157,7 +161,7 @@
     if(!playing||localLoad)return
     if(worker){
       worker.terminate();worker=null
-      if(av1){
+      if(av1&&!prepared()){
         av1=false
         idle();guard();openWorker()
         return
@@ -170,9 +174,12 @@
     const session=localLoad=new AbortController()
     guard()
     try{
-      const res=await fetch('media/'+rendition()+'.json',{signal:session.signal})
-      if(!res.ok)throw Error('Film index '+res.status)
-      const meta=await res.json()
+      let meta=prepared()?.meta
+      if(!meta){
+        const res=await fetch('media/'+rendition()+'.json',{signal:session.signal})
+        if(!res.ok)throw Error('Film index '+res.status)
+        meta=await res.json()
+      }
       if(session!==localLoad)return
       // Portable unsegmented masters can still be viewed during authoring.
       if(!meta.clips){
@@ -208,10 +215,10 @@
   }
   function openWorker(){
     try{
-      worker=new Worker('decoder.js?v=3')
+      worker=new Worker('decoder.js?v=4')
       worker.onmessage=accept
       worker.onerror=e=>{if(e.target===worker)fallback()}
-      worker.postMessage({init:rendition(),frame:target,touring})
+      worker.postMessage({init:rendition(),frame:target,touring,loaded:prepared()})
     }catch{fallback()}
   }
   function stop(){
@@ -252,5 +259,6 @@
     else if(touring&&clips&&base>=0)lookAhead(base)
   }
   window.Film={want,stop,resize,tour,listen:callback=>receive=callback,
+    variant,preferAV1,prepare(film){loaded=film;preferAV1=av1=film.name.endsWith('-av')},
     status:()=>({last:Math.max(0,last),target,source,codec:av1?'av1':'h264',renderer:forced?'still':!playing?'poster':worker?'WebCodecs':'video'})}
 })()

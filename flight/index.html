@@ -14,20 +14,42 @@
   <link rel="preload" href="media/gate-tall.webp" as="image" media="(max-aspect-ratio: 1/1)">
   <script src="start.js"></script>
   <link rel="stylesheet" href="base.css">
-  <link rel="stylesheet" href="journey.css">
+  <link rel="stylesheet" href="journey.css?v=4">
   <script src="records.js" defer></script>
-  <script src="components.js" defer></script>
+  <script src="components.js?v=4" defer></script>
   <script src="copy.js" defer></script>
   <script src="i18n.js" defer></script>
   <script src="ui.js" defer></script>
   <script src="facade.js" defer></script>
   <script src="roof.js" defer></script>
   <script src="positions.js" defer></script>
-  <script src="player.js?v=3" defer></script>
+  <script src="player.js?v=4" defer></script>
+  <script src="arrival.js?v=1" defer></script>
   <script src="sound.js" defer></script>
-  <script src="flight.js?v=2" defer></script>
+  <script src="flight.js?v=4" defer></script>
 </head>
 <body>
+  <dialog id="arrival" aria-labelledby="arrival-title" aria-describedby="arrival-status" closedby="none">
+    <div class="arrival-inner">
+      <div id="arrival-title" class="mark-type" aria-label="MineCGS">MineCGS</div>
+      <div class="arrival-line" role="progressbar" aria-labelledby="arrival-status" aria-valuenow="0"><i></i></div>
+      <div class="arrival-caption">
+        <span id="arrival-status" role="status"><span lang="zh">正在加载校园漫游</span><span lang="en">Loading campus tour</span></span>
+        <span id="arrival-value" aria-hidden="true">0%</span>
+      </div>
+      <div class="arrival-actions" hidden>
+        <button type="button" id="arrival-retry"></button>
+        <button type="button" id="arrival-read"></button>
+      </div>
+    </div>
+  </dialog>
+  <script>
+    if(document.documentElement.dataset.mode==='film'){
+      const gate=document.getElementById('arrival')
+      gate.addEventListener('cancel',e=>e.preventDefault())
+      gate.showModal()
+    }
+  </script>
   <a class="skip" href="#intro">跳至项目简介</a>
   <header class="header" id="topbar"></header>
   <main id="main">

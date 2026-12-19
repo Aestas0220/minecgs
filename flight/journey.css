@@ -1,4 +1,25 @@
 /* The sticky stage is the viewport. Scroll distance is the only timeline. */
+#arrival{
+  width:100%;height:100%;max-width:none;max-height:none;margin:0;inset:0;
+  color:var(--ivory);background:#102034;animation:none;overscroll-behavior:none;
+}
+#arrival[open]{display:grid;place-items:center;overflow:hidden}
+#arrival::backdrop{background:#102034;animation:none}
+#arrival::before{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(10,24,42,.43),rgba(8,20,35,.69) 55%,rgba(7,17,28,.56)),url(media/gate.webp) center/cover;
+}
+@media(max-aspect-ratio:1/1){#arrival::before{background-image:linear-gradient(180deg,rgba(10,24,42,.43),rgba(8,20,35,.69) 55%,rgba(7,17,28,.56)),url(media/gate-tall.webp)}}
+.arrival-inner{position:relative;width:min(72vw,380px);margin-block-end:39svh;text-align:center}
+@media(max-height:540px){.arrival-inner{margin-block-end:12svh}#arrival[open]{overflow:auto}}
+#arrival-title{font-size:clamp(54px,13vw,88px)}
+.arrival-line{height:2px;background:#fff4;margin:clamp(24px,5svh,44px) 0 13px}
+.arrival-line i{display:block;height:100%;background:var(--ivory);transform-origin:left;transform:scaleX(0)}
+.arrival-caption,.arrival-actions{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font:400 var(--control)/1.5 var(--serif);letter-spacing:.04em}
+#arrival-value{font:400 var(--minor)/1.5 var(--fixed);letter-spacing:0}
+html[lang=en] #arrival [lang=zh],html[lang=zh-CN] #arrival [lang=en]{display:none}
+.arrival-actions{margin-top:18px;flex-wrap:wrap}
+.arrival-actions button{min-height:44px;text-decoration:underline;text-underline-offset:.35em}
 :root{--bot:max(33px,4.6svh,env(safe-area-inset-bottom));--duration:2730svh;--paper-blue:#123661}
 #sound{width:44px;height:44px;margin-inline:-9px}
 #sound svg{width:25px;height:23px;stroke-linecap:round;stroke-width:1.65}

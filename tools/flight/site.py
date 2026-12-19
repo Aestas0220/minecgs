@@ -12,7 +12,7 @@ ATLAS = ROOT / 'atlas'
 EDITION = ATLAS / 'edition'
 SITE = """index.html install.html start.js ui.js guide.js components.js copy.js
 i18n.js install-copy.js records.js facade.js roof.js positions.js player.js
-decoder.js sound.js flight.js base.css journey.css guide.css apple-touch-icon.png
+decoder.js arrival.js sound.js flight.js base.css journey.css guide.css apple-touch-icon.png
 favicon.png minecgs-modpack.mrpack""".split()
 FONTS = """bodoni.woff2 jinshu-light.woff2 jinshu-regular.woff2 source-serif4-latin.woff2
 Chill-JinshuSong-OFL.txt OFL-Bodoni-Moda.txt Source-Serif-4-OFL.txt""".split()
