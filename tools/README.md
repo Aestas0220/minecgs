@@ -1,4 +1,8 @@
-# Static website assets
+# Site build
+
+The current Pages build uses [the Flight and Atlas release instructions](../README.md). The commands below apply only to the legacy files in the repository root.
+
+## Legacy static website assets
 
 Edit the readable `.js` / `.css` sources, then run `node tools/build_assets.cjs` before publishing. HTML loads the generated `.min.js` / `.min.css` files. Keep both source and generated files in Git. Do not edit the generated files directly.
 

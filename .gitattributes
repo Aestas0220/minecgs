@@ -1,0 +1,21 @@
+# Pages ships identical binary payloads from Windows and Linux.
+*.mp4 binary
+*.mrpack binary
+*.woff2 binary
+*.webp binary
+*.pack binary
+*.mq binary
+*.mat binary
+*.uv binary
+*.sun binary
+*.png binary
+*.ico binary
+flight/*.js text eol=lf
+flight/*.css text eol=lf
+flight/*.html text eol=lf
+flight/media/*.json text eol=lf
+atlas/*.js text eol=lf
+atlas/*.html text eol=lf
+atlas/*.css text eol=lf
+atlas/*.wgsl text eol=lf
+atlas/edition/*.json text eol=lf

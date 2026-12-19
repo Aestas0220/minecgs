@@ -1,0 +1,8 @@
+# Local review exports only. Never preload them on the tour page.
+/media/tour.mp4
+/media/phone.mp4
+/media/gate-review.webp
+# The viewer build and the footage are included in the portable review ZIP.
+/media/wide.mp4
+/media/tall.mp4
+/atlas/data/

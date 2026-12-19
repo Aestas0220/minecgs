@@ -1,0 +1,291 @@
+struct View {
+  proj: mat4x4<f32>,
+  eye: vec4f,
+  // Sunlit mode, horizontal and vertical focal scales, mesh format.
+  light: vec4f,
+};
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var surface: texture_2d<f32>;
+@group(0) @binding(2) var smoothSampler: sampler;
+@group(0) @binding(3) var sunlight: texture_2d<f32>;
+@group(0) @binding(4) var details: texture_2d_array<f32>;
+@group(0) @binding(5) var blockSampler: sampler;
+@group(0) @binding(6) var weather: texture_2d<f32>;
+@group(0) @binding(7) var cloudSampler: sampler;
+@group(0) @binding(8) var daylight: texture_2d<f32>;
+@group(0) @binding(9) var blockSheet: texture_2d<f32>;
+@group(1) @binding(0) var<storage,read> patchOffsets: array<u32>;
+@group(1) @binding(1) var patches: texture_2d<f32>;
+
+struct SkyVertex {
+  @builtin(position) position: vec4f,
+  @location(0) direction: vec3f,
+}
+
+@vertex fn skyVS(@builtin(vertex_index) index:u32)-> SkyVertex {
+  // Reconstruct the infinite view ray from the projection basis. No sky geometry
+  // in world space and no parallax when the map target is moved.
+  let clip=array<vec2f,3>(vec2f(-1.,-1.),vec2f(3.,-1.),vec2f(-1.,3.))[index];
+  let basis=transpose(view.proj);
+  let k=clip/(view.light.yz*view.light.yz);
+  return SkyVertex(vec4f(clip,0.,1.),basis[3].xyz+k.x*basis[0].xyz+k.y*basis[1].xyz);
+}
+
+const SUN=vec3f(-.7000,.6300,.4375);
+const HORIZON=vec3f(.755,.845,.929);
+
+fn sky(dir:vec3f)->vec3f{
+  let h=clamp(dir.y,0.,1.);
+  let uv=dir.xz/(max(h,.018)*8.)+vec2f(.87,.131);
+  if(view.light.x<.5){
+    let rim=vec3f(.725,.834,1.);
+    let bright=mix(rim,vec3f(.466,.649,1.),smoothstep(.0,.31,h));
+    let white=textureSampleLevel(weather,cloudSampler,(floor(uv*100.)+.5)/100.,1.5).r;
+    let clouds=smoothstep(.51,.519,white)*smoothstep(.045,.17,h);
+    let blue=mix(bright,vec3f(.985,.993,1.),clouds*.9);
+    let below=mix(vec3f(.029,.047,.096),rim,smoothstep(-.50,-.015,dir.y));
+    return select(below,blue,dir.y>0.);
+  }
+  // Equirectangular panorama from the same frozen daylight as the campus.
+  let voidColor=mix(vec3f(.018,.026,.047),vec3f(.116,.145,.18),smoothstep(-1.,-.25,dir.y));
+  if(dir.y<=-.39){return voidColor;}
+  let lon=atan2(dir.x,-dir.z)*.15915494309+.5;
+  let lat=clamp(.5-asin(clamp(dir.y,-1.,1.))*.31830988618,.0004,.9996);
+  let real=textureSampleLevel(daylight,cloudSampler,vec2f(lon,lat),0.).rgb;
+  return mix(voidColor,real,smoothstep(-.39,-.015,dir.y));
+}
+
+@fragment fn skyFS(in:SkyVertex) -> @location(0) vec4f {
+  return vec4f(sky(normalize(in.direction)),1.);
+}
+
+struct Out {
+  @builtin(position) position: vec4f,
+  @location(0) local: vec3f,
+  @location(1) @interpolate(flat) color: vec3f,
+  @location(2) @interpolate(flat) kind: u32,
+  @location(3) @interpolate(flat) face: u32,
+  @location(4) light: f32,
+  @location(5) @interpolate(flat) camera: u32,
+  @location(6) lightUV: vec2f,
+  @location(7) @interpolate(flat) style: u32,
+  @location(8) @interpolate(flat) limits: vec4f,
+}
+
+@vertex fn vs(@builtin(vertex_index) vertex:u32, @builtin(instance_index) id:u32, @location(0) quad:vec4u) -> Out {
+  let face = (quad.y >> 24u)&15u;
+  let kind = quad.x>>28u;
+  let start = vec3u(quad.x&16383u,quad.y&4095u,(quad.x>>14u)&16383u);
+  let size = vec2u((quad.y>>12u)&4095u,(quad.z>>24u)|((quad.y>>28u)<<8u));
+  let flip = face==0u || face==3u || face==4u;
+  let corner = vertex ^ select(0u,1u,flip);
+  let uv=vec2u(corner&1u,corner>>1u)*size;
+  let offset = select(select(vec3u(0u,uv.y,uv.x),vec3u(uv,0u),face<4u),
+                      vec3u(uv.x,0u,uv.y),face<2u);
+  let pos=vec3f(start+offset)*.125;
+  var out: Out;
+  out.position=view.proj*vec4f(pos,1.);
+  out.local=pos;
+  out.kind=kind;
+  out.camera=select(0u,quad.w&65535u,view.light.x>.5);
+  out.lightUV=vec2f(-1.);
+  // A four-byte placeholder gives non-detailed draws a valid empty table.
+  if(arrayLength(&patchOffsets)>1u){
+    let code=patchOffsets[id];
+    if(code!=0u){
+      let origin=vec2f(vec2u(code&2047u,(code>>11u)&2047u));
+      let extent=max(vec2f(1.),floor(vec2f(size)*(.125*f32(code>>22u))+.5));
+      let dim=vec2f(textureDimensions(patches));
+      out.lightUV=(origin+vec2f(vec2u(corner&1u,corner>>1u))*extent)/dim;
+      out.limits=vec4f((origin+.5)/dim,(origin+extent-.5)/dim);
+    }
+  }
+  let rail=select(0u,32768u,kind==8u && (quad.z&65535u)==0x8c51u);
+  out.style=rail|select(0u,quad.w>>16u,view.eye.w>.5);
+  out.face=face;
+  out.light=1.;
+  if(view.light.w>2.5){
+    out.color=vec3f(vec3u((quad.z>>11u)&31u,(quad.z>>5u)&63u,quad.z&31u))/vec3f(31.,63.,31.);
+    out.light=1.-.098*f32((quad.z>>(16u+2u*corner))&3u);
+  }else{
+    out.color=vec3f(vec3u((quad.z>>16u)&255u,(quad.z>>8u)&255u,quad.z&255u))/255.;
+  }
+  return out;
+}
+
+fn noise(p:vec2f) -> f32 {
+  var h=vec3f(fract(vec3f(p.xyx)*vec3f(.1031,.1030,.0973)));
+  h+=dot(h,h.yzx+33.33);
+  return fract((h.x+h.y)*h.z);
+}
+
+fn shadowAt(pos:vec3f)->f32{
+  // Each component is a depth sample, so compare before interpolation (PCF).
+  let shadowUV=(pos.xz+vec2f(0.,196.)+pos.y*vec2f(1.,-.625)/.9)*1.25;
+  let s=textureGather(0,sunlight,smoothSampler,shadowUV/2816.)*255.;
+  let delta=fract(shadowUV-.5);
+  let weights=smoothstep(vec4f(pos.y+.68),vec4f(pos.y+2.42),s);
+  return mix(mix(weights.w,weights.z,delta.x),mix(weights.x,weights.y,delta.x),delta.y);
+}
+
+fn distanceFog(col:vec3f,depth:f32)->vec3f{
+  // A bird's-eye view must retain contrast even when the eye is far above the campus.
+  let far=clamp((depth-max(85.,view.eye.y*.94))/1600.,0.,1.);
+  return mix(col,vec3f(.655,.777,.929),far*far*.21);
+}
+
+// Use world-space UVs, not one pair of UVs stretched over a merged wall.
+// Correct winding on opposing walls and keep the pitch on partial blocks.
+fn blockUV(uv:vec2f,face:u32,style:u32)->vec2f {
+  var coord=vec2f(select(uv.x,-uv.x,face==3u||face==4u),select(-uv.y,uv.y,face==0u));
+  if((style&16384u)!=0u){coord.y=-coord.y;}
+  if((style&4096u)!=0u){coord=vec2f(-coord.y,coord.x);}
+  if((style&8192u)!=0u){coord=-coord;}
+  return fract(coord);
+}
+
+fn blockSample(cell:vec2i,coord:vec2f,scale:f32)->vec4f{
+  // Explicit integer loads are essential. Even a high-res photo or a linear
+  // magnification filter blurs the individual 16x16 Minecraft texels.
+  if(scale<=.0625){
+    return textureLoad(blockSheet,cell*16+vec2i(floor(coord*16.)),0);
+  }
+  let mip=clamp(log2(scale*16.),0.,4.);
+  let edge=exp2(ceil(mip))*.03125;
+  let st=(vec2f(cell)+clamp(coord,vec2f(edge),vec2f(1.-edge)))/32.;
+  return textureSampleLevel(blockSheet,blockSampler,st,mip);
+}
+
+fn lightAt(p:vec2f,box:vec4f)->vec3f {
+  return textureSampleLevel(patches,smoothSampler,clamp(p,box.xy,box.zw),0.).rgb;
+}
+
+fn lightPatch(p:vec2f,box:vec4f)->vec3f {
+  // Keep the large-scale SEUS shadows, not a second copy of downsampled
+  // mortar or wood grain. Every tap is restricted to the current rectangle.
+  let d=vec2f(.86)/vec2f(textureDimensions(patches));
+  let e=vec2f(d.x,-d.y);
+  return (lightAt(p+d,box)+lightAt(p-d,box)+lightAt(p+e,box)+lightAt(p-e,box))*.25;
+}
+
+@fragment fn fs(in:Out) -> @location(0) vec4f {
+  let pos=in.local;
+  let kind=in.kind;
+  let face=in.face;
+  let top=face==0u;
+  let uv=select(select(pos.zy,pos.xy,face<4u),pos.xz,face<2u);
+  let scale=max(length(dpdx(uv)),length(dpdy(uv)));
+  let depth=1./max(in.position.w,.00001);
+  let sunlit=view.light.x>.5;
+  let slot=in.style&1023u;
+  if((in.style&32768u)!=0u&&slot==0u&&face>=2u&&scale<.15){
+    let cell=abs(fract(uv)-.5);
+    let bars=abs(fract(uv.x*2.+.5)-.5);
+    if(bars>.15 && cell.y<.408 && cell.y>.05 && cell.x<.43){discard;}
+  }
+  if(kind==15u){
+    let tex=textureSampleLevel(surface,smoothSampler,pos.xz/2048.,clamp(log2(scale)-.40,0.,9.));
+    if(tex.a<.5){discard;}
+    let color=tex.rgb/max(tex.a,.5);
+    return vec4f(distanceFog(color,depth),1.);
+  }
+  var col=in.color;
+  if(sunlit&&top&&kind==6u&&pos.x>1130.&&abs(pos.y-5.)<.01){
+    let dir=normalize(pos-view.eye.xyz);
+    let warp=textureSampleLevel(weather,cloudSampler,pos.xz*.011,clamp(log2(scale*4.),0.,5.)).rb-.5;
+    let ray=normalize(vec3f(dir.x,-dir.y,dir.z)+vec3f(warp.x,0.,warp.y)*.18);
+    let blend=.06+.69*pow(max(0.,1.+dir.y),3.);
+    let water=vec3f(.357,.398,.397)+warp.x*.073;
+    let glint=pow(max(0.,dot(ray,SUN)),208.);
+    return vec4f(distanceFog(mix(water,sky(ray),blend)+glint*vec3f(.83,.79,.67),depth),1.);
+  }
+  var native=0.;
+  var albedo=vec3f(1.);
+  var relative=vec3f(1.);
+  var mean=vec3f(1.);
+  if(slot!=0u&&scale<.44){
+    let cell=vec2i(vec2u(slot&31u,slot>>5u));
+    let avg=textureLoad(blockSheet,cell,4);
+    if(avg.a>0.){
+      let sample=blockSample(cell,blockUV(uv,face,in.style),scale);
+      if((in.style&1024u)!=0u&&sample.a<.5&&scale<.14){discard;}
+      native=1.-smoothstep(.13,.44,scale);
+      mean=max(avg.rgb,vec3f(.025));
+      relative=sample.rgb/mean;
+      if(kind==1u){relative*=.63+.37*sample.a;}
+      albedo=select(sample.rgb,col*relative,(in.style&2048u)!=0u);
+    }
+  }
+  let amount=1.-smoothstep(.21,.78,scale);
+  var tex=vec4f(1.,1.,1.,0.);
+  if(scale<.78&&native<1.){
+    let detail=textureSampleLevel(details,blockSampler,uv*.25,i32(kind),clamp(log2(scale*16.)-.35,0.,6.));
+    tex=vec4f(mix(vec3f(1.),detail.rgb*(255./128.),amount),detail.a*amount);
+  }
+  // Keep the camera's cast shadows, exposure, bounce and emissive light.
+  // Divide out the DC color of the face before restoring its native pixels.
+  if(in.camera!=0u) {
+    var rgb=vec3f(vec3u((in.camera>>11u)&31u,(in.camera>>5u)&63u,in.camera&31u))/vec3f(31.,63.,31.);
+    if(in.camera==65535u){
+      let cell=clamp(vec2i(floor(pos.xz)),vec2i(0),vec2i(2047));
+      rgb=textureLoad(surface,cell,0).rgb;
+    }
+    var result=rgb*mix(vec3f(1.),tex.rgb,.56);
+    var light=rgb;
+    if(in.lightUV.x>0.){
+      let exposure=textureSampleLevel(patches,smoothSampler,in.lightUV,0.).rgb;
+      result=mix(result,exposure,1.-smoothstep(.11,.46,scale));
+      // Large horizontal rectangles may straddle a tree shadow or an eave.
+      // The measured patch already contains its illumination at each point.
+      if(native>0.){light=mix(rgb,lightPatch(in.lightUV,in.limits),select(.84,1.,top));}
+    }
+    if(native>0.){
+      let weighted=vec3f(.2126,.7152,.0722);
+      let lum=dot(light,weighted)/max(.045,dot(mean,weighted));
+      let bias=select(.32,0.,(in.style&2048u)!=0u);
+      let base=mix(light,mean*lum,bias);
+      result=mix(result,base*relative,native);
+    }
+    return vec4f(distanceFog(result,depth),1.);
+  }
+  col*=tex.rgb;
+  if(kind==1u&&native<1.){
+    col*=.895+.21*noise(floor(uv)+floor(pos.y)*.013);
+  }else if(kind==2u&&!top&&native<1.){
+    let dirt=mix(select(0.,1.,fract(pos.y)<.75),tex.a,amount);
+    col=mix(col,vec3f(.522,.377,.263)*tex.rgb,dirt);
+  }
+  col=mix(col,albedo,native);
+  if(kind==9u){return vec4f(col,1.);}
+  let f=min(face,5u);
+  let shade=shadowAt(pos);
+  let classic=array<f32,6>(.965,.50,.795,.795,.62,.62);
+  var color=col*classic[f]*in.light*(1.-.125*shade);
+  if(sunlit){
+    // Warm sunlight and cool diffuse sky are separate. A face turned away
+    // from the sun receives no second darkening from the shadow map.
+    let diffuse=array<f32,6>(.51,.32,.42,.445,.42,.44);
+    let solar=array<f32,6>(.40,0.,.32,0.,0.,.34);
+    let skylight=vec3f(.905,.977,1.123)*diffuse[f]*in.light;
+    let direct=vec3f(1.14,1.03,.851)*solar[f]*(1.-shade);
+    let muted=mix(col,vec3f(dot(col,vec3f(.2126,.7152,.0722))),.19);
+    color=muted*(skylight+direct*(.8+.2*in.light));
+    if(kind==4u || (kind==6u&&top)){
+      let incident=normalize(pos-view.eye.xyz);
+      let n=select(select(vec3f(1.,0.,0.),vec3f(0.,0.,1.),face<4u),vec3f(0.,1.,0.),face<2u);
+      let reflected=reflect(incident,n);
+      let slope=1.-abs(dot(incident,n));
+      let fresnel=slope*slope*slope*slope;
+      if(kind==6u){
+        let ripple=textureSampleLevel(weather,cloudSampler,pos.xz*.011,clamp(log2(scale*3.),0.,5.)).rb-.5;
+        let ray=normalize(reflected+vec3f(ripple.x,0.,ripple.y)*.19);
+        let spec=pow(max(0.,dot(ray,SUN)),148.);
+        color=mix(color*vec3f(.66,.85,.93),sky(ray),.082+.73*fresnel)+vec3f(1.,.94,.77)*spec*.55*(1.-shade);
+      }else{
+        let panes=vec3f(.155,.222,.306)+vec3f(.078,.11,.145)*clamp(reflected.y*4.,0.,1.);
+        color=mix(color,panes,.21+.40*fresnel)+tex.a*.095;
+      }
+    }
+  }
+  return vec4f(distanceFog(color,depth),1.);
+}

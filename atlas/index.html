@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>MineCGS Atlas · 校园地图</title>
+  <link rel="icon" href="../favicon.png">
+  <link rel="stylesheet" href="./atlas.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <canvas tabindex="0" aria-label="校园三维地图" aria-describedby="guide"></canvas>
+  <header class="panel">
+    <button id="home" title="回到校园全景" data-tip="home" class="brand">MineCGS <em>Atlas</em></button>
+    <label class="choose"><select id="place" aria-label="地点"></select></label>
+    <small id="edition" hidden></small>
+  </header>
+  <nav class="panel">
+    <button id="north" data-tip="north"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2l6.5 19L12 17l-6.5 4Z"/><path fill="white" stroke="none" opacity=".54" d="M12 2l6.5 19L12 17Z"/></svg></button>
+    <button id="top" data-tip="top"><svg viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5zM2 14l10 5 10-5"/></svg></button>
+    <span></span>
+    <button id="plus" data-tip="plus"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="minus" data-tip="minus"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="full" data-tip="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
+  </nav>
+  <div id="message" role="status"><span id="loading"></span><strong id="text">MineCGS Atlas</strong>
+    <a id="fallback" hidden href="https://map.minecgs.com/" target="_blank" rel="noopener">BlueMap ↗</a>
+  </div>
+  <footer class="panel">
+    <button id="help" aria-expanded="false" aria-controls="guide" data-tip="help">?</button>
+    <label class="choose"><select id="quality" aria-label="渲染精度"></select></label>
+    <label class="choose"><select id="lighting" aria-label="光照风格"></select></label>
+    <a href="https://map.minecgs.com/" target="_blank" rel="noopener" id="original">BlueMap ↗</a>
+  </footer>
+  <div id="guide" class="panel" hidden></div>
+  <div id="ruler"><span></span><i></i></div>
+  <div id="hud" hidden></div>
+</body>
+</html>

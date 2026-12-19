@@ -1,0 +1,191 @@
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+/** One coalescing SEUS queue. The CPU publisher owns all files in the web
+ * root. This thread only writes private samples with a matching world key. */
+final class ShaderQueue implements Runnable,AutoCloseable {
+    final Path home,photos;
+    final Thread thread;
+    final Map<Integer,String> sent=new HashMap<>();
+    final Map<Integer,Long> sentAt=new HashMap<>();
+    int cursor;
+    String idleVersion;
+    volatile Snapshot latest;
+    volatile boolean closing;
+    record Snapshot(Survey.Area[] tiles,Region.Chunk[] chunks,Map<Path,Atlas.Stamp> files,
+                    Set<Integer> pending,String version){}
+    ShaderQueue(Path photos)throws IOException{
+        this.home=RenderHost.home();
+        this.photos=photos;
+        Files.createDirectories(photos);
+        if(!photos.equals(photos.toRealPath()))throw new IOException("Unsafe camera cache");
+        thread=new Thread(this,"Atlas SEUS");
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
+    }
+    synchronized void submit(Atlas.Tile[] tiles,Region world,Atlas.Input input,String version){
+        var all=new Survey.Area[tiles.length];
+        var pending=new LinkedHashSet<Integer>();
+        for(int i=0;i<tiles.length;i++){
+            var t=tiles[i];
+            all[i]=new Survey.Area(i,Region.X+t.x(),Region.Z+t.z(),t.w(),t.d(),t.h(),t.state());
+            if(t.measured()==null||t.page()==null&&Survey.detail(i))pending.add(i);
+        }
+        latest=new Snapshot(all,world.chunks.clone(),Map.copyOf(input.regions()),pending,version);
+        notifyAll();
+    }
+    synchronized Snapshot next()throws InterruptedException{
+        while(!closing){
+            Snapshot s=latest;
+            if(s!=null){
+                sent.keySet().removeIf(i->!s.pending.contains(i));
+                if(s.pending.isEmpty()&&!s.version.equals(idleVersion))return s;
+                for(int i:s.pending)if(!sent.getOrDefault(i,"").equals(s.tiles[i].key())||
+                    Atlas.elapsed(sentAt.getOrDefault(i,0L))>180)return s;
+            }
+            wait(30000);
+        }
+        throw new InterruptedException();
+    }
+    static String ids(List<Survey.Selection> batch){
+        return batch.stream().map(t->Integer.toString(t.area().id())).toList().toString();
+    }
+    List<Survey.Selection> select(Snapshot s)throws IOException{
+        var plan=new Survey(s.tiles);
+        var batch=new ArrayList<Survey.Selection>();
+        // Advance past a failed tile so one unresolved camera does not
+        // block other buildings. Each revision still has only one producer.
+        for(int offset=0;offset<s.tiles.length;offset++){
+            int id=(cursor+offset)%s.tiles.length;
+            if(!s.pending.contains(id))continue;
+            var tile=s.tiles[id];
+            if(tile.key().equals(sent.get(id))&&Atlas.elapsed(sentAt.get(id))<180)continue;
+            // Single GPU process, one or two neighbouring tiles. A full
+            // update remains bounded even if all 240 tiles are dirty.
+            if(!batch.isEmpty()){
+                var a=batch.get(0).area();
+                if(Math.abs(tile.x()-a.x())+Math.abs(tile.z()-a.z())>Atlas.TILE)continue;
+            }
+            batch.add(plan.select(tile));
+            if(batch.size()==2)break;
+        }
+        return batch;
+    }
+    boolean current(Survey.Area t){
+        var s=latest;
+        return !closing&&s.pending.contains(t.id())&&s.tiles[t.id()].key().equals(t.key());
+    }
+    static final class SourceChanged extends IOException{
+        SourceChanged(String why){super(why);}
+    }
+    // A save in any of the 25 files can change an incoming shadow. Only
+    // decode changed files, then compare the selected areas' complete keys.
+    // Accept timestamp-only saves and edits unrelated to this batch.
+    static Map<Path,Atlas.Stamp> verified(Snapshot s,List<Survey.Area> areas)throws IOException{
+        Region check=null;
+        var stamps=new HashMap<Path,Atlas.Stamp>();
+        for(var item:s.files.entrySet()){
+            Path file=item.getKey();
+            var stamp=Atlas.stamp(file);
+            stamps.put(file,stamp);
+            if(stamp.equals(item.getValue()))continue;
+            if(check==null){
+                check=new Region();
+                System.arraycopy(s.chunks,0,check.chunks,0,s.chunks.length);
+            }
+            String[] parts=file.getFileName().toString().split("\\.");
+            check.load(Files.readAllBytes(file),Integer.parseInt(parts[1]),Integer.parseInt(parts[2]));
+        }
+        if(check!=null){
+            check.updateHeights();
+            String[] keys=Sunlight.keys(check);
+            for(var t:areas)if(!keys[t.id()].equals(t.key()))
+                throw new SourceChanged("World changed at tile "+t.id()+", deferring stale samples");
+        }
+        for(var entry:stamps.entrySet())if(!Atlas.stamp(entry.getKey()).equals(entry.getValue()))
+            throw new SourceChanged("New save while comparing camera inputs");
+        return stamps;
+    }
+    static Quads[] meshes(Region blocks,Quads.Grid grid,Survey.Area t){
+        int x=t.x()-Region.X,z=t.z()-Region.Z,w=t.w(),d=t.d();
+        return new Quads[]{Quads.approximate(blocks,grid,x,z,w,d),Quads.volume(blocks,x,z,w,d),Quads.detail(blocks,x,z,w,d)};
+    }
+    void commit(Survey.Area t,Projector.Result result)throws IOException{
+        Atlas.checkpoint();
+        Atlas.atomic(photos.resolve(Photo.name(t.id())),result.photo());
+        if(result.relief()!=null)Atlas.atomic(photos.resolve(Photo.page(t.id())),result.relief());
+        String state=t.key()+" "+Atlas.hash(result.photo())+"\n";
+        Atlas.atomic(photos.resolve(Photo.stamp(t.id())),state.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        sent.put(t.id(),t.key());sentAt.put(t.id(),System.nanoTime());
+    }
+    void render(RenderHost host,Snapshot snap,int failures)throws IOException,InterruptedException{
+        var batch=select(snap);
+        if(batch.isEmpty())return;
+        long start=System.nanoTime();
+        var views=Survey.sequence(batch);
+        if(views.size()>128&&batch.size()>1){
+            batch.remove(1);views=Survey.sequence(batch);
+        }
+        cursor=(batch.get(batch.size()-1).area().id()+1)%snap.tiles.length;
+        RenderHost.status(home,"Queue "+snap.pending.size()+", preparing "+ids(batch)+", "+views.size()+" cameras");
+        try(var job=new RenderHost.Session(home)){
+            var sources=verified(snap,batch.stream().map(Survey.Selection::area).toList());
+            host.prepare(job,sources,views);
+            Atlas.checkpoint();
+            host.capture(job,views,failures);
+            Atlas.checkpoint();
+            Region blocks=new Region();
+            System.arraycopy(snap.chunks,0,blocks.chunks,0,snap.chunks.length);
+            blocks.updateHeights();
+            var grid=new Quads.Grid(blocks,4);
+            for(var target:batch){
+                Atlas.checkpoint();
+                var t=target.area();
+                if(!current(t)){RenderHost.status(home,"Discarded superseded tile "+t.id());continue;}
+                var result=new Projector(new Radiance(target,job.frames)).process(meshes(blocks,grid,t));
+                try{verified(snap,List.of(t));}
+                catch(SourceChanged changed){RenderHost.status(home,changed.getMessage());continue;}
+                if(current(t))commit(t,result);else continue;
+                RenderHost.status(home,"Tile "+t.id()+" verified, tops "+result.lit()+"/"+result.visible()+
+                    ", patches "+result.mapped()+", elapsed "+Math.round(Atlas.elapsed(start)*10)/10.+"s");
+            }
+        }
+    }
+    @Override public void run(){
+        int failures=0;
+        while(!closing){
+            try{
+                Snapshot pending=next();
+                var host=new RenderHost(home);
+                if(pending.pending.isEmpty()){
+                    idleVersion=pending.version;
+                    failures=0;
+                    RenderHost.status(home,"Ready, "+pending.tiles.length+" tiles cached, version "+idleVersion);
+                    continue;
+                }
+                idleVersion=null;
+                RenderHost.budget(failures);
+                render(host,pending,failures);
+                failures=0;
+            }catch(InterruptedException|InterruptedIOException interrupted){return;}
+            catch(Exception|LinkageError|OutOfMemoryError ex){
+                if(closing)return;
+                // Autosaves and capacity checks say nothing about GPU stability.
+                int delay=ex instanceof SourceChanged||ex instanceof RenderHost.CapacityException?
+                    15:Math.min(300,20<<Math.min(failures++,4));
+                String reason=ex.getMessage()==null?ex.toString():ex.getMessage();
+                RenderHost.status(home,"Retry in "+delay+"s: "+reason);
+                try{TimeUnit.SECONDS.sleep(delay);}catch(InterruptedException stop){return;}
+            }
+        }
+    }
+    @Override public void close(){
+        closing=true;
+        thread.interrupt();
+        boolean restore=Thread.interrupted();
+        try{thread.join(12000);}catch(InterruptedException e){restore=true;}
+        if(restore)Thread.currentThread().interrupt();
+    }
+}

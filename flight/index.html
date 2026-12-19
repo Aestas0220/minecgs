@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="still" data-tone="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="MineCGS —— 以 1:2 比例在 Minecraft 中严谨复刻广东碧桂园学校校园的学生自发项目。">
+  <link rel="canonical" href="https://minecgs.com/">
+  <title>MineCGS · 重见校园</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/bodoni.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="media/gate.webp" as="image" media="(aspect-ratio > 1/1)">
+  <link rel="preload" href="media/gate-tall.webp" as="image" media="(max-aspect-ratio: 1/1)">
+  <script src="start.js"></script>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="journey.css">
+  <script src="records.js" defer></script>
+  <script src="components.js" defer></script>
+  <script src="copy.js" defer></script>
+  <script src="i18n.js" defer></script>
+  <script src="ui.js" defer></script>
+  <script src="facade.js" defer></script>
+  <script src="roof.js" defer></script>
+  <script src="positions.js" defer></script>
+  <script src="player.js" defer></script>
+  <script src="sound.js" defer></script>
+  <script src="flight.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#intro">跳至项目简介</a>
+  <header class="header" id="topbar"></header>
+  <main id="main">
+    <div class="journey" id="hero">
+      <div class="pin">
+        <div class="world" aria-hidden="true">
+          <picture class="poster"><source media="(max-aspect-ratio: 1/1)" srcset="media/gate-tall.webp"><img src="media/gate.webp" alt="" width="1920" height="1200" fetchpriority="high"></picture>
+          <canvas id="screen" width="2" height="2"></canvas>
+          <video id="native" preload="none" muted playsinline disablepictureinpicture></video>
+          <div class="film-shade"></div>
+        </div>
+        <section class="scene opening" aria-labelledby="main-title">
+          <div class="sky">
+            <div class="lockup">
+              <h1 id="main-title" aria-label="MineCGS"><span class="mark-type" aria-hidden="true">MineCGS</span></h1>
+              <p class="project"><span>广东碧桂园学校</span><i aria-hidden="true"></i><span>Minecraft 复刻企划</span></p>
+            </div>
+          </div>
+          <div class="opening-nav">
+            <a class="scroll-prompt" href="#intro"><span>滚动探索</span><span lang="en">Scroll</span><i aria-hidden="true"></i></a>
+            <button class="under download-quick" data-open="download" aria-label="下载进服包"><span>下载进服包</span><span lang="en">Download</span><svg><use href="#get"/></svg></button>
+          </div>
+        </section>
+        <section class="scene intro" id="intro" aria-labelledby="intro-title">
+          <div class="intro-inner">
+            <div class="hair"><i></i><span>序章</span></div>
+            <h2 class="split-title" id="intro-title"><span class="rise"><span>重见校园</span></span><em lang="en">Our campus, seen anew.</em></h2>
+            <p class="body-copy">2024 年 9 月，我们决定把每天走过的校园，一格一格地建进 Minecraft。</p>
+            <button class="under" data-open="about"><span>翻开项目档案</span><svg><use href="#arrow"/></svg></button>
+          </div>
+        </section>
+        <section class="scene measure" id="measure" aria-labelledby="scale-title">
+          <div class="blue-field">
+            <div class="drawing">
+              <div class="facade" id="facade" aria-hidden="true"></div>
+              <div class="plate-key"><span>正门 · 南立面</span><span lang="en">FIG. 01</span></div>
+            </div>
+            <div class="specimen">
+              <div class="hair"><i></i><span>测绘与建模</span></div>
+              <h2 id="scale-title" class="split-title"><span class="rise"><span>一米，</span></span><span class="rise"><span>两格。</span></span></h2>
+              <p class="body-copy">用卫星图定下建筑的位置，再回到现场，量台阶的高度、数窗户的间隔。</p>
+              <button class="under" data-open="about"><span>查看建造方法</span><svg><use href="#arrow"/></svg></button>
+            </div>
+          </div>
+        </section>
+        <section class="scene compare" id="compare" aria-labelledby="compare-title">
+          <img src="media/clock.webp" class="still-clock" width="1920" height="1200" alt="" loading="lazy">
+          <div class="photograph" aria-hidden="true"><div class="real-plane"><img data-src="media/school.webp" width="2240" height="1687" alt="" decoding="async" fetchpriority="low"></div></div>
+          <div class="split-line" aria-hidden="true"><i><svg><use href="#split"/></svg></i></div>
+          <input id="reality" type="range" min="0" max="100" value="50" aria-label="拖动比较校园实景与 Minecraft 模型">
+          <div class="compare-labels"><button data-real="100"><span>校园实景</span></button><button data-real="0" lang="en">Minecraft</button></div>
+          <div class="match-title"><h2 id="compare-title">小学部钟楼</h2><p>拖动分界线，对照实景与模型</p></div>
+        </section>
+        <section class="scene memory" id="memory" aria-labelledby="memory-title">
+          <button data-photo="10" class="print left-print"><img data-src="media/gallery-10.webp" width="1650" height="1238" alt="" decoding="async" fetchpriority="low"><span><i>01</i><b>少年宫内庭</b><svg><use href="#expand"/></svg></span></button>
+          <button data-photo="68" class="print right-print"><img data-src="media/gallery-68.webp" width="1650" height="1238" alt="" decoding="async" fetchpriority="low"><span><i>02</i><b>弧形连廊</b><svg><use href="#expand"/></svg></span></button>
+          <div class="memory-copy">
+            <h2 id="memory-title">少年宫的弧线</h2>
+            <p class="body-copy">每上一层，走廊就往后退一点。<br>我们对着照片，一格格试出这道弧。</p>
+          </div>
+        </section>
+        <section class="scene west" id="west" aria-labelledby="west-title">
+          <h2 id="west-title" class="spoken">初中楼与 AP 楼</h2>
+          <div class="overhead"><svg viewBox="-800 -500 1600 1000" aria-hidden="true"><path pathLength="1"/></svg>
+          <div class="west-places" role="group" aria-label="在地图中查看地标">
+            <button data-open="map" data-place="ap"><i></i><span>AP 楼</span></button>
+            <button data-open="map" data-place="middle"><i></i><span>初中楼</span></button>
+          </div>
+          </div>
+          <button class="west-key" data-open="map" data-place="west">
+            <span>西操场</span><i></i><span>200 m</span><svg><use href="#out"/></svg>
+          </button>
+        </section>
+        <section class="scene senior" id="senior" aria-labelledby="senior-title">
+          <div class="bridge-copy">
+            <div class="hair"><i></i><span>高中楼</span></div>
+            <h2 class="split-title" id="senior-title"><span class="rise"><span>中庭天桥</span></span></h2>
+            <svg class="bridge-sketch" viewBox="0 0 312 37" fill="none" aria-hidden="true">
+              <path d="M0 3 Q52 56 104 3 Q156 56 208 3 Q260 56 312 3" pathLength="1"/>
+              <path d="M0 0V14 M104 0V14 M208 0V14 M312 0V14" class="piers"/>
+            </svg>
+            <button class="under" data-open="map" data-place="senior"><span>在地图中查看</span><svg><use href="#out"/></svg></button>
+          </div>
+        </section>
+        <section class="scene stadium" id="track" aria-labelledby="track-title">
+          <div class="overhead"><svg viewBox="-800 -500 1600 1000" aria-hidden="true"><path pathLength="1"/></svg></div>
+          <div class="track-copy">
+            <div class="hair"><i></i><span>东操场</span></div>
+            <h2 id="track-title" aria-label="400 米操场"><span class="distance" aria-hidden="true"><span>4</span><span>0</span><span>0</span></span><em aria-hidden="true">m</em></h2>
+            <button class="under" data-open="map" data-place="sports"><span>在地图中查看</span><svg><use href="#out"/></svg></button>
+          </div>
+        </section>
+        <section class="scene progress" id="progress" aria-labelledby="progress-title">
+          <div class="landmarks" role="group" aria-label="在地图中查看地标">
+            <button data-open="map" data-place="hill"><i></i><span>星月山</span></button>
+            <button data-open="map" data-place="gym"><i></i><span>体育馆</span></button>
+            <button data-open="map" data-place="sports"><i></i><span>东操场</span></button>
+          </div>
+          <div class="stats">
+            <div class="hair"><i></i><h2 id="progress-title">建造进度</h2><time datetime="2026-12-18">2026.12.18</time></div>
+            <div class="meter" role="progressbar" aria-label="整体建造进度" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100">
+              <div class="count"><span id="percentage">50</span><sup>%</sup></div>
+              <div class="track" aria-hidden="true"><span></span><div class="water"><canvas id="wave" width="1800" height="54"></canvas></div><i></i></div>
+            </div>
+            <p class="body-copy">校园主体框架已建成。清单各项等权，内饰和未经核实的部分均计为未完成。</p>
+            <div class="stats-actions">
+              <button class="under" data-open="list"><span>建造清单</span> <span class="fraction">12 / 24</span><svg><use href="#plus"/></svg></button>
+              <button class="under" data-open="map"><span>打开校园地图</span><svg><use href="#out"/></svg></button>
+            </div>
+          </div>
+        </section>
+      <div class="hud">
+        <button id="tour" class="tour" aria-label="自动漫游" aria-pressed="false">
+          <span class="play-disc"><svg><use href="#play"/></svg><svg><use href="#pause"/></svg><svg class="play-ring" viewBox="0 0 46 46"><circle cx="23" cy="23" r="22" pathLength="1"/></svg></span>
+          <span class="play-name">自动漫游</span><span class="pause-name">暂停漫游</span>
+        </button>
+        <nav class="steps" aria-label="漫游章节"></nav>
+        <span class="chapter-name" aria-hidden="true"></span>
+        <div id="buffering" hidden><span></span></div>
+      </div>
+      </div>
+    </div>
+    <section class="join paper" id="join" aria-labelledby="join-title">
+      <div class="join-shell">
+        <div class="join-column">
+          <div class="hair"><i></i><span>加入我们</span></div>
+          <h2 id="join-title">一起建造。</h2>
+          <p class="body-copy">测绘、建模、归档，每个环节都缺人。</p>
+        </div>
+        <div class="join-actions">
+          <p>想来参观？下载进服包，按教程安装就可以出发。</p>
+          <div class="join-links">
+            <button class="action" data-open="download"><span>下载进服包</span><svg><use href="#get"/></svg></button>
+            <a href="install.html" class="under"><span>查看安装教程</span><svg><use href="#arrow"/></svg></a>
+          </div>
+        </div>
+        <div class="contact">
+          <h3>联系建设团队</h3>
+          <div class="contact-note">
+            <p>想参与建设？加微信发几张自己的作品，或聊聊你的测绘和建模经验。</p>
+            <details><summary>了解参与方式</summary><p>若您拥有激光雷达、无人机等设备可辅助勘测，也欢迎与我们联系。</p><p>加入前我们会简单聊聊，双方都觉得合适再给管理员权限。</p></details>
+          </div>
+        </div>
+        <div class="wechat">
+          <span>微信账号</span>
+          <button data-copy="LLED_ELED_DLED">LLED_ELED_DLED<svg><use href="#copy"/></svg></button>
+          <button data-copy="Yanluo_2333">Yanluo_2333<svg><use href="#copy"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer id="end"></footer>
+  <dialog id="about" class="sheet paper" aria-labelledby="about-title">
+    <div class="sheet-inner">
+      <div class="hair"><i></i><span>项目简介</span></div>
+      <h2 id="about-title">把母校建进 Minecraft</h2>
+      <div class="article">
+        <p>MineCGS 始于 2024 年 9 月。一个突如其来的念头，让我们开始在 Minecraft 里重建广东碧桂园学校。2026 学年，我们重启了这项工程。</p>
+        <p>建模以 Google Earth 高清卫星图为底图，投射到超平坦地形上作为平面基准；其余数据来自现场测绘——拍照、量取尺寸，记录每栋建筑的轴线、层高与立面做法，再逐块在 Minecraft 中对齐。</p>
+        <p>1:2 的尺度意味着持续的换算与取舍，也让许多平日被忽略的细节进入记录——不同年代翻新留下的墙面色差、连廊的宽度、台阶的高度。这座校园的形体与它的细节，都将在 Minecraft 中被一并留存。</p>
+      </div>
+      <dl class="specs">
+        <div><dt>复刻比例</dt><dd>1:2 · 一米两格</dd></div><div><dt>当前版本</dt><dd>Minecraft 26.2</dd></div>
+        <div><dt>服务端</dt><dd>Fabric</dd></div><div><dt>建造工具</dt><dd>WorldEdit · Axiom</dd></div>
+      </dl>
+      <p class="minor">本项目由学生自发发起，与学校官方无关。</p>
+    </div>
+  </dialog>
+  <dialog id="list" class="sheet paper" aria-labelledby="list-title">
+    <div class="sheet-inner">
+      <div class="hair"><i></i><span>已完成 12 / 24 项</span></div>
+      <h2 id="list-title">建造清单</h2>
+      <div class="filters" role="group" aria-label="按状态筛选建造清单">
+        <button aria-pressed="true" data-filter="all"><span>全部</span><small>24</small></button>
+        <button aria-pressed="false" data-filter="done"><span>已完成</span><small>12</small></button>
+        <button aria-pressed="false" data-filter="left"><span>未完成</span><small>12</small></button>
+      </div>
+      <ol id="work-list"></ol>
+      <p class="minor">校园主体框架已建成。清单各项等权，内饰和未经核实的部分均计为未完成。</p>
+    </div>
+  </dialog>
+  <dialog id="map" aria-labelledby="map-title">
+    <div class="map-bar">
+      <h2 id="map-title">校园地图</h2>
+      <div id="map-switch" role="group" aria-label="地图视图">
+        <button data-mode="plan" aria-pressed="false" aria-label="平面图">2D</button>
+        <button data-mode="atlas" aria-pressed="false" aria-label="三维地图">3D</button>
+      </div>
+      <a class="map-link" href="https://map.minecgs.com/" target="_blank" rel="noopener">BlueMap <svg><use href="#out"/></svg></a>
+    </div>
+    <div class="map-stage">
+      <div class="map-preview"><img src="media/evenfall.webp" width="1400" height="875" alt="" loading="lazy"><p role="status">正在加载校园地图…</p></div>
+    </div>
+  </dialog>
+  <dialog id="lightbox" aria-label="现场照片"><figure><img alt=""><figcaption></figcaption></figure></dialog>
+  <noscript><p>请启用 JavaScript 浏览互动档案。<a href="install.html">安装教程</a> · <a href="https://map.minecgs.com/">BlueMap</a></p></noscript>
+</body>
+</html>

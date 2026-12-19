@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>MineCGS Atlas · 校园平面图</title>
+  <link rel="icon" href="../favicon.png">
+  <link rel="stylesheet" href="./atlas.css">
+  <style>
+    html,body{background:#1a2b36}
+    .plan{position:absolute;inset:0;touch-action:none;cursor:grab;outline:none}
+    .plan:active{cursor:grabbing}
+    .plan:focus-visible{outline:2px solid white;outline-offset:-4px}
+    .plan img{position:absolute;top:0;left:0;transform-origin:0 0;cursor:inherit;pointer-events:none;will-change:transform}
+    .plan.near img{image-rendering:pixelated}
+    #north{cursor:default;font:500 12px Source,serif;flex-direction:column;height:48px}
+    #north svg{width:18px;height:18px}
+    #ruler{display:block;color:var(--ink);background:var(--paper);text-shadow:none;border-radius:10px;padding:7px 13px}
+    #ruler i{box-shadow:none}
+    #guide{margin:0}
+    @media(max-height:340px){#north,#ruler{display:none}}
+  </style>
+  <script type="module" src="plan.js"></script>
+</head>
+<body>
+  <div class="plan" tabindex="0" aria-describedby="guide" role="region">
+    <img src="../media/plan.webp" width="1888" height="2016" alt="" draggable="false">
+  </div>
+  <header class="panel">
+    <button id="home" class="brand">MineCGS <em>Atlas</em></button>
+    <label class="choose"><select id="place"></select></label>
+    <small id="edition"></small>
+  </header>
+  <nav class="panel">
+    <span id="north" class="panel-compass" style="display:flex;align-items:center;background:none" aria-hidden="true">N<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2l6.5 19L12 17l-6.5 4Z"/><path fill="white" stroke="none" opacity=".54" d="M12 2l6.5 19L12 17Z"/></svg></span>
+    <span></span>
+    <button id="plus"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="minus"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  </nav>
+  <footer class="panel">
+    <button id="help" aria-expanded="false" aria-controls="guide">?</button>
+    <button id="fit" style="padding:0 12px"></button>
+  </footer>
+  <p id="guide" class="panel" hidden></p>
+  <div id="ruler"><span></span><i></i></div>
+</body>
+</html>

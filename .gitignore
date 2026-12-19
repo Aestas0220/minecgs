@@ -1,6 +1,9 @@
 # WorkBuddy 工作区数据（记忆/会话），不进仓库
 .workbuddy/
 
+# 本机地图快照、测试报告和服务器部署包
+/output/atlas/
+
 # 系统垃圾
 Thumbs.db
 .DS_Store
@@ -10,3 +13,15 @@ image.png
 
 # WorkBuddy 应用发布标记（内部文件）
 .wbapp_*.genie
+
+# Local review exports, attachments and renderer state
+/.codex-remote-attachments/
+/output/flight/
+/output/pdf/
+/flight/atlas/
+/atlas/data/
+/atlas/test.*
+/atlas/bench.js
+/_site/
+__pycache__/
+*.pyc

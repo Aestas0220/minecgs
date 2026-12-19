@@ -1,0 +1,221 @@
+/* Keep one poster, one chosen rendition and a native fallback. */
+(() => {
+  'use strict'
+  const params=new URLSearchParams(location.search)
+  const world=document.querySelector('.world')
+  const canvas=document.querySelector('#screen'),native=document.querySelector('#native')
+  const buffer=document.querySelector('#buffering')
+  const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
+  const end=2549,fps=60
+  let worker=null,last=-1,target=0,watchdog,bufferWait,playing=false,ready=false
+  let source='',nativeOnly=params.get('player')==='video'||!ctx||!window.Worker||location.protocol==='file:'
+  let receive=()=>{},forced=false
+  const variant=()=>matchMedia('(max-aspect-ratio: 1/1)').matches?'tall':'wide'
+  function finish(n){
+    if(n<0||!playing)return
+    last=n
+    if(n===target||Math.abs(n-target)<5)idle()
+    if(n===0&&target===0)world.removeAttribute('data-paint')
+    else world.dataset.paint=ctx?'canvas':'video'
+    receive(n)
+  }
+  function idle(){
+    clearTimeout(watchdog);clearTimeout(bufferWait)
+    watchdog=bufferWait=null
+    buffer.hidden=true
+  }
+  function guard(){
+    if(watchdog||last===target)return
+    bufferWait=setTimeout(()=>{if(playing&&target!==last&&target>0)buffer.hidden=false},480)
+    watchdog=setTimeout(()=>{
+      if(!playing||last===target)return idle()
+      if(worker)fallback()
+      else failure()
+    },last<0?14000:9000)
+  }
+  function accept(e){
+    const {error,view,frame}=e.data
+    if(error&&e.target===worker){console.warn('Scrub decoder',error);fallback();return}
+    if(!view)return
+    try{
+      if(!playing||e.target!==worker)return
+      const near=Math.abs(frame-target)
+      if(last!==-1&&near>12&&near>=Math.abs(last-target)){
+        worker.postMessage({discard:frame})
+        return
+      }
+      if(canvas.width!==view.displayWidth||canvas.height!==view.displayHeight){
+        canvas.width=view.displayWidth;canvas.height=view.displayHeight
+      }
+      ctx.drawImage(view,0,0)
+      finish(frame)
+    }catch{fallback()}finally{view.close()}
+  }
+  // A native seek is relative to the current half-second MP4. Paint it on
+  // the same canvas so replacing the next source never blanks the last frame.
+  const videos=new Map()
+  let localLoad=null,clips,span,base=-1,loading=-1,seeking=-1,direction=1
+  function releaseLocalVideo(){
+    localLoad?.abort()
+    localLoad=null
+    for(const item of videos.values())drop(item)
+    videos.clear()
+    clips=null;base=loading=seeking=-1
+  }
+  function drop(item){
+    item.controller.abort()
+    if(item.url)URL.revokeObjectURL(item.url)
+  }
+  function clipAt(start){
+    const found=videos.get(start)
+    if(found){
+      videos.delete(start);videos.set(start,found)
+      return found.request
+    }
+    const item={controller:new AbortController()}
+    const [name,head]=clips.files[start/span]
+    const length=clips.offsets[Math.min(start+span,end+1)]-clips.offsets[start]+head
+    async function load(){
+      const response=await fetch('media/'+name,{signal:item.controller.signal})
+      if(!response.ok)throw Error('Film '+response.status)
+      const data=await response.arrayBuffer()
+      if(data.byteLength!==length)throw new TypeError('Incomplete film')
+      if(!item.controller.signal.aborted){
+        item.url=URL.createObjectURL(new Blob([data],{type:'video/mp4'}))
+        return item.url
+      }
+    }
+    item.request=load().catch(error=>{
+      if(!item.controller.signal.aborted&&error instanceof TypeError)return load()
+      throw error
+    }).catch(error=>{
+      if(videos.get(start)===item)videos.delete(start)
+      throw error
+    })
+    videos.set(start,item)
+    for(const [key,value] of videos){
+      if(videos.size<=5)break
+      if(key!==base&&key!==loading&&key!==start){drop(value);videos.delete(key)}
+    }
+    return item.request
+  }
+  function nativePaint(frame){
+    if(ctx){
+      if(canvas.width!==native.videoWidth||canvas.height!==native.videoHeight){
+        canvas.width=native.videoWidth;canvas.height=native.videoHeight
+      }
+      ctx.drawImage(native,0,0)
+    }
+    finish(frame)
+  }
+  function nativeSeek(){
+    if(!playing||worker||!clips)return
+    const start=Math.floor(target/span)*span
+    if(start!==base){
+      if(loading===start)return
+      const session=localLoad
+      loading=start
+      clipAt(start).then(url=>{
+        if(!url||session!==localLoad||loading!==start)return
+        base=start;loading=seeking=-1;ready=false
+        native.src=url
+      }).catch(()=>{if(session===localLoad&&loading===start)failure()})
+      return
+    }
+    loading=-1
+    if(!ready||native.seeking||seeking!==-1||last===target)return
+    const next=base+direction*span
+    if(next>=0&&next<=end&&!videos.has(next))clipAt(next).catch(()=>{})
+    const local=target-base
+    if(Math.abs(native.currentTime*fps-local)<.1&&native.readyState>=2){nativePaint(target);return}
+    seeking=target;native.currentTime=(local+.05)/fps
+  }
+  native.addEventListener('loadedmetadata',()=>{ready=true;nativeSeek()})
+  native.addEventListener('loadeddata',nativeSeek)
+  native.addEventListener('seeked',()=>{
+    if(!playing||worker||!ready||seeking<0||native.seeking)return
+    const just=seeking
+    seeking=-1
+    if(Math.abs(just-target)<span&&native.readyState>=2)nativePaint(just)
+    if(last!==target)nativeSeek()
+  })
+  native.addEventListener('error',()=>{if(playing&&!worker&&native.getAttribute('src')&&native.error)failure()})
+  async function fallback(){
+    if(!playing||localLoad)return
+    if(worker){worker.terminate();worker=null}
+    nativeOnly=true
+    idle()
+    ready=false
+    native.preload='auto'
+    const session=localLoad=new AbortController()
+    guard()
+    try{
+      const res=await fetch('media/'+source+'.json',{signal:session.signal})
+      if(!res.ok)throw Error('Film index '+res.status)
+      const meta=await res.json()
+      if(session!==localLoad)return
+      // Portable unsegmented masters can still be viewed during authoring.
+      if(!meta.clips){
+        span=end+1
+        clips={files:[[source+'.mp4',meta.offsets[0]]],offsets:meta.offsets}
+      }else{
+        span=meta.gop*3
+        clips={files:meta.clips,offsets:meta.offsets}
+      }
+      nativeSeek()
+    }catch{if(session===localLoad)failure()}
+  }
+  function failure(){
+    if(!playing)return
+    stop()
+    forced=true
+    window.tour.mode('still',false)
+    window.Campus.notice(window.MineCGSI18n.t('无法播放漫游，已切换为静态阅读。'))
+  }
+  function start(frame){
+    if(playing)return
+    playing=true;source=variant();target=frame
+    guard()
+    if(nativeOnly){fallback();return}
+    try{
+      worker=new Worker('decoder.js')
+      worker.onmessage=accept
+      worker.onerror=fallback
+      worker.postMessage({init:source,frame:target})
+    }catch{fallback()}
+  }
+  function stop(){
+    idle()
+    playing=false;last=-1;seeking=-1;ready=false
+    if(worker){worker.terminate();worker=null}
+    if(native.getAttribute('src')){native.pause();native.removeAttribute('src');native.load()}
+    releaseLocalVideo()
+    world.removeAttribute('data-paint')
+  }
+  function want(n){
+    if(n===0&&!playing)return
+    const next=Math.min(end,Math.max(0,Math.round(n)))
+    if(!playing){start(next);return}
+    if(next===target)return
+    direction=next>target?1:-1
+    target=next
+    if(target===last)idle()
+    else guard()
+    if(next===0){world.removeAttribute('data-paint');receive(0)}
+    if(worker)worker.postMessage({frame:next})
+    else nativeSeek()
+  }
+  function resize(){
+    if(!playing||source===variant())return
+    const to=target
+    stop()
+    if(to>0)start(to)
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!playing||!worker)return
+    if(document.hidden){worker.postMessage({pause:true});idle()}
+    else{worker.postMessage({frame:target});guard()}
+  })
+  window.Film={want,stop,resize,listen:callback=>receive=callback,
+    status:()=>({last:Math.max(0,last),target,source,renderer:forced?'still':!playing?'poster':worker?'WebCodecs':'video'})}
+})()
