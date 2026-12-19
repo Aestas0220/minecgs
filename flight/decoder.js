@@ -3,7 +3,7 @@
 'use strict'
 const ranges=new Map(),decoded=new Map()
 let decoder,meta,file,segment,wanted=0,shown=-1,active=false,failed=false,paused=false
-let direction=1,seen=0,parts=false,waiting=-1
+let direction=1,seen=0,parts=false,waiting=-1,touring=false
 const group=frame=>Math.floor(frame/meta.gop)*meta.gop
 const trim=(entries,max,release)=>{
   while(entries.size>max){
@@ -47,6 +47,7 @@ async function setup(name){
   decoder.configure(settings)
   postMessage({ready:true})
   pump()
+  if(touring)prefetch()
 }
 function bytesFor(frame){
   const base=Math.floor(frame/segment)*segment
@@ -68,6 +69,7 @@ function bytesFor(frame){
       : await fetch(file,{headers:{Range:'bytes='+start+'-'+end},cache:'no-store',signal:controller.signal})
     if(res.status!==(clip||parts?200:206)){
       await res.body?.cancel()
+      if(res.status>=500)throw new TypeError('Film '+res.status)
       throw Error('Byte ranges unavailable')
     }
     const data=await res.arrayBuffer()
@@ -87,6 +89,18 @@ function bytesFor(frame){
   ranges.set(base,{request,controller})
   trim(ranges,6,item=>item.controller.abort())
   return request
+}
+// Only the automatic tour has a predictable direction. Keep a short runway
+// of compressed samples within the same six-entry cache, even at cold start.
+function prefetch(){
+  const base=Math.floor(wanted/segment)*segment
+  const step=touring?segment:direction*segment
+  const ahead=touring&&!navigator.connection?.saveData?4:1
+  for(let i=0;i<=ahead;i++){
+    const next=base+i*step
+    if(next<0||next>=meta.offsets.length-1)break
+    bytesFor(next).catch(()=>{})
+  }
 }
 function display(frame) {
   if(shown===frame||!decoded.has(frame)||paused)return
@@ -124,7 +138,12 @@ async function pump(){
   finally{active=false}
 }
 onmessage=({data})=>{
-  if(data.init){wanted=data.frame;setup(data.init).catch(fail);return}
+  if(data.init){wanted=data.frame;touring=data.touring;setup(data.init).catch(fail);return}
+  if(data.touring!==undefined){
+    touring=data.touring
+    if(touring&&meta&&!failed&&!paused)prefetch()
+    return
+  }
   if(data.discard!==undefined){
     if(shown===data.discard){
       shown=-1
@@ -145,13 +164,9 @@ onmessage=({data})=>{
       const base=Math.floor(wanted/segment)*segment
       // Don't let a far-away, slow request hold a chapter jump hostage.
       if(waiting>=0&&Math.abs(waiting-base)>segment)ranges.get(waiting)?.controller.abort()
-      if(Math.abs(seen-wanted)<meta.gop){
-        const next=base+direction*segment
-        if(next>=0&&next<meta.offsets.length-1&&!ranges.has(next)){
-          bytesFor(base).catch(()=>{})
-          bytesFor(next).catch(()=>{})
-        }
-      }
+      if(touring){
+        if(Math.floor(seen/segment)*segment!==base)prefetch()
+      }else if(Math.abs(seen-wanted)<meta.gop&&!ranges.has(base+direction*segment))prefetch()
     }
     if(decoded.has(wanted))display(wanted)
     else pump()

@@ -381,7 +381,9 @@
           range(autoPos,675,717,773,812),range(autoPos,972,995,1056,1100),
           range(autoPos,1304,1344,1405,1438),range(autoPos,1614,1649,1697,1732),
           range(autoPos,1864,1900,1950,1984),ease(autoPos,2491,2576))
-        autoPos+=dt*mix(.053,.018,read)
+        // Advance score, titles and camera together. During a network stall,
+        // wait at the current shot and discard elapsed time, never skip ahead.
+        if(Math.abs(frame(autoPos)-film.status().last)<3)autoPos+=dt*mix(.053,.018,read)
         if(autoPos>=max){autoPos=max;stop()}
         current=target=autoPos
         window.scrollTo(0,autoPos*unit)
@@ -408,6 +410,7 @@
   }
   function request(){if(!raf)raf=requestAnimationFrame(sync)}
   function stop(){
+    if(auto)film.tour(false)
     auto=false;runTo=null
     tourButton.setAttribute('aria-pressed','false')
     tourButton.setAttribute('aria-label',labelPlay.textContent)
@@ -483,6 +486,7 @@
     stop()
     if(current>=max-1)jump('hero')
     autoPos=current;auto=true;manual=null
+    film.tour(true)
     tourButton.setAttribute('aria-pressed','true')
     tourButton.setAttribute('aria-label',labelPause.textContent)
     request()

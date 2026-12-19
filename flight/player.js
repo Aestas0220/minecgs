@@ -9,7 +9,7 @@
   const end=2549,fps=60
   let worker=null,last=-1,target=0,watchdog,bufferWait,playing=false,ready=false
   let source='',nativeOnly=params.get('player')==='video'||!ctx||!window.Worker||location.protocol==='file:'
-  let receive=()=>{},forced=false
+  let receive=()=>{},forced=false,touring=false
   const variant=()=>matchMedia('(max-aspect-ratio: 1/1)').matches?'tall':'wide'
   function finish(n){
     if(n<0||!playing)return
@@ -77,6 +77,7 @@
     const length=clips.offsets[Math.min(start+span,end+1)]-clips.offsets[start]+head
     async function load(){
       const response=await fetch('media/'+name,{signal:item.controller.signal})
+      if(response.status>=500)throw new TypeError('Film '+response.status)
       if(!response.ok)throw Error('Film '+response.status)
       const data=await response.arrayBuffer()
       if(data.byteLength!==length)throw new TypeError('Incomplete film')
@@ -108,6 +109,15 @@
     }
     finish(frame)
   }
+  function lookAhead(start){
+    const step=touring?span:direction*span
+    const ahead=touring&&!navigator.connection?.saveData?3:1
+    for(let i=1;i<=ahead;i++){
+      const next=start+step*i
+      if(next<0||next>end)break
+      if(!videos.has(next))clipAt(next).catch(()=>{})
+    }
+  }
   function nativeSeek(){
     if(!playing||worker||!clips)return
     const start=Math.floor(target/span)*span
@@ -120,12 +130,12 @@
         base=start;loading=seeking=-1;ready=false
         native.src=url
       }).catch(()=>{if(session===localLoad&&loading===start)failure()})
+      if(touring)lookAhead(start)
       return
     }
     loading=-1
     if(!ready||native.seeking||seeking!==-1||last===target)return
-    const next=base+direction*span
-    if(next>=0&&next<=end&&!videos.has(next))clipAt(next).catch(()=>{})
+    lookAhead(base)
     const local=target-base
     if(Math.abs(native.currentTime*fps-local)<.1&&native.readyState>=2){nativePaint(target);return}
     seeking=target;native.currentTime=(local+.05)/fps
@@ -178,10 +188,10 @@
     guard()
     if(nativeOnly){fallback();return}
     try{
-      worker=new Worker('decoder.js')
+      worker=new Worker('decoder.js?v=2')
       worker.onmessage=accept
       worker.onerror=fallback
-      worker.postMessage({init:source,frame:target})
+      worker.postMessage({init:source,frame:target,touring})
     }catch{fallback()}
   }
   function stop(){
@@ -216,6 +226,11 @@
     if(document.hidden){worker.postMessage({pause:true});idle()}
     else{worker.postMessage({frame:target});guard()}
   })
-  window.Film={want,stop,resize,listen:callback=>receive=callback,
+  function tour(active){
+    touring=active
+    if(worker)worker.postMessage({touring})
+    else if(touring&&clips&&base>=0)lookAhead(base)
+  }
+  window.Film={want,stop,resize,tour,listen:callback=>receive=callback,
     status:()=>({last:Math.max(0,last),target,source,renderer:forced?'still':!playing?'poster':worker?'WebCodecs':'video'})}
 })()
