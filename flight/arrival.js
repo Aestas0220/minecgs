@@ -48,7 +48,8 @@
   }
 
   film.arrive=()=>new Promise(resolve=>{
-    const nameForScreen=()=>film.variant()+(film.preferAV1?'-av':'')
+    let av1=film.preferAV1
+    const nameForScreen=()=>film.variant()+(av1?'-av':'')
     let active,pending,done=false
     function finish(still){
       if(done)return
@@ -75,7 +76,7 @@
       label.textContent=text('正在加载校园漫游','Loading campus tour')
       progress(0)
       try{
-        const meta=bundle.meta??=await fetchFile(name+'.json',signal)
+        const meta=bundle.meta??=await fetchFile(name+'.json?v=5',signal)
         if(signal.aborted)return
         const span=meta.span||meta.gop*3
         const sizes=meta.clips.map(([,head],i)=>head+meta.offsets[Math.min((i+1)*span,2550)]-meta.offsets[i*span])
@@ -110,10 +111,16 @@
         await Promise.all(Array.from({length:6},load))
         if(signal.aborted)return
         if(nameForScreen()!==name)return begin()
+        label.textContent=text('正在准备画面','Preparing playback')
+        const ready=await film.prepare(bundle,signal)
+        if(signal.aborted)return
+        if(!ready){
+          if(av1){av1=false;return begin()}
+          throw Error('No usable decoder')
+        }
         progress(100)
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if(signal.aborted)return
-          film.prepare(bundle)
           finish(false)
         }))
       }catch(error){

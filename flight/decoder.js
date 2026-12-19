@@ -29,7 +29,7 @@ async function setup(name,loaded){
   let config=loaded?.meta
   blobs=loaded?.blobs
   if(!config){
-    const res=await fetch('media/'+name+'.json')
+    const res=await fetch('media/'+name+'.json?v=5')
     if(!res.ok)throw Error('Index '+res.status)
     parts=res.headers.get('X-MineCGS-Parts')==='1'
     config=await res.json()
@@ -43,11 +43,20 @@ async function setup(name,loaded){
   decoder=new VideoDecoder({
     output(frame){
       const n=Math.round(frame.timestamp*meta.fps/1e6)
-      if(failed||paused||n<wanted-16||n>wanted+12){frame.close();return}
+      if(failed||paused){frame.close();return}
+      // A fling can cross a whole GOP before a phone returns its first frame.
+      // Publish the in-flight keyframe even if a newer request has arrived.
+      if(n===preview){
+        shown=n
+        postMessage({frame:n,view:frame},[frame])
+        return
+      }
+      if(n<wanted-16||n>wanted+12){frame.close();return}
       decoded.get(n)?.close()
       decoded.set(n,frame)
       trim(decoded,Math.min(20,meta.gop+3),v=>v.close())
       if(n===wanted)display(n)
+      else if(!touring&&n<wanted&&n>shown&&direction>0&&wanted-n<=12&&n-shown>=3)display(n)
     },error:fail
   })
   decoder.configure(settings)
@@ -114,7 +123,12 @@ function display(frame) {
   shown=frame
   postMessage({frame,view},[view])
 }
-let cursor=-1,origin=-1,drain,settings
+let cursor=-1,origin=-1,drain,settings,preview=-1,fast=false,settle
+function decode(n,first,{data,start}){
+  decoder.decode(new EncodedVideoChunk({type:n===first?'key':'delta',
+    timestamp:Math.round(n*1e6/meta.fps),duration:Math.round(1e6/meta.fps),
+    data:new Uint8Array(data,meta.offsets[n]-start,meta.offsets[n+1]-meta.offsets[n])}))
+}
 async function pump(){
   if(active||paused||failed||!decoder||shown===wanted)return
   clearTimeout(drain)
@@ -122,6 +136,19 @@ async function pump(){
   try{
     while(!failed&&!paused&&shown!==wanted){
       if(decoded.has(wanted)){display(wanted);break}
+      if(fast&&blobs&&!touring){
+        const key=Math.min(group(meta.offsets.length-2),group(wanted+meta.gop/2))
+        if(key===shown||Math.abs(key-wanted)>=Math.abs(shown-wanted))break
+        const range=await bytesFor(key)
+        if(paused||!fast)continue
+        // Complete one short decode at a time, coalescing newer scroll events.
+        if(origin!==-1){decoder.reset();decoder.configure(settings);origin=-1}
+        preview=key
+        decode(key,key,range)
+        await decoder.flush()
+        preview=-1
+        continue
+      }
       const first=group(wanted)
       waiting=Math.floor(first/segment)*segment
       let range
@@ -130,7 +157,6 @@ async function pump(){
         if(error.name==='AbortError'&&group(wanted)!==first)continue
         throw error
       }finally{waiting=-1}
-      const {data,start}=range
       if(group(wanted)!==first||paused)continue
       const limit=Math.min(first+meta.gop,meta.offsets.length-1)
       if(origin!==first||wanted<cursor-12){
@@ -139,12 +165,7 @@ async function pump(){
         decoder.configure(settings)
       }
       const until=Math.min(limit,Math.max(wanted+(direction>0?10:3),cursor+1))
-      while(cursor<until){
-        const n=cursor++
-        decoder.decode(new EncodedVideoChunk({type:n===first?'key':'delta',
-          timestamp:Math.round(n*1e6/meta.fps),duration:Math.round(1e6/meta.fps),
-          data:new Uint8Array(data,meta.offsets[n]-start,meta.offsets[n+1]-meta.offsets[n])}))
-      }
+      while(cursor<until)decode(cursor++,first,range)
       if(cursor===limit){
         await decoder.flush()
         origin=-1
@@ -173,7 +194,7 @@ onmessage=({data})=>{
     return
   }
   if(data.pause){
-    paused=true;origin=-1;clearTimeout(drain)
+    paused=true;origin=-1;fast=false;clearTimeout(drain);clearTimeout(settle)
     decoded.forEach(f=>f.close());decoded.clear()
     return
   }
@@ -181,6 +202,12 @@ onmessage=({data})=>{
     seen=wanted
     if(data.frame!==wanted)direction=data.frame>wanted?1:-1
     wanted=data.frame;paused=false
+    if(blobs&&!touring&&wanted!==seen){
+      clearTimeout(settle)
+      const step=Math.abs(wanted-seen)
+      fast=step>=4||(step>=2&&(fast||Math.abs(wanted-shown)>meta.gop/2))
+      if(fast)settle=setTimeout(()=>{fast=false;pump()},70)
+    }
     if(meta&&wanted!==seen){
       const base=Math.floor(wanted/segment)*segment
       // Don't let a far-away, slow request hold a chapter jump hostage.

@@ -1,5 +1,6 @@
 """Build the public MineCGS Pages tree from explicit, verified runtime assets."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -43,6 +44,10 @@ def media(name):
     check((meta['version'], meta['fps'], meta['gop'], len(offsets), len(meta['clips']))
           == expected, 'Invalid film index')
     check(all(a < b for a, b in zip(offsets, offsets[1:])), 'Invalid frame positions')
+    header = base64.b64decode(meta['header'], validate=True)
+    check(len(header) == offsets[0] and header[4:8] == b'ftyp' and header[-4:] == b'mdat'
+          and int.from_bytes(header[-8:-4], 'big') == offsets[-1]-offsets[0]+8, 'Invalid MP4 header')
+    movie = hashlib.sha256(header)
     yield index
     for i, (filename, head) in enumerate(meta['clips']):
         check(re.fullmatch(fr'{name}-{i:03d}-[0-9a-f]{{16}}\.mp4', filename), filename)
@@ -51,7 +56,9 @@ def media(name):
         check(digest(data)[:16] == filename[-20:-4], 'Changed film clip ' + filename)
         check(data[4:8] == b'ftyp' and data[head-4:head] == b'mdat' and
               len(data) == head + offsets[min((i+1)*span, 2550)] - offsets[i*span], filename)
+        movie.update(data[head:])
         yield file
+    check(movie.hexdigest() == meta['sha256'], 'MP4 reconstruction failed for ' + name)
 
 
 def atlas_files(manifest, folder):

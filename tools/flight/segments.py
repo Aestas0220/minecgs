@@ -74,7 +74,10 @@ def split(name, av1=None):
                 out.write_bytes(payload)
             elif out.read_bytes() != payload:
                 raise ValueError(f'Conflicting clip {filename}')
-    meta.update(version=3 if av1 else 2, clips=clips)
+    # Restore one seekable MP4 in the browser without a second download.
+    meta.update(version=3 if av1 else 2, clips=clips,
+                header=base64.b64encode(raw[:offsets[0]]).decode(),
+                sha256=hashlib.sha256(raw).hexdigest())
     tmp = index.with_suffix('.json.tmp')
     tmp.write_bytes(json.dumps(meta, separators=(',', ':')).encode())
     tmp.replace(index)
