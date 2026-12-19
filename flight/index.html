@@ -23,8 +23,8 @@
   <script src="facade.js" defer></script>
   <script src="roof.js" defer></script>
   <script src="positions.js" defer></script>
-  <script src="player.js?v=5" defer></script>
-  <script src="arrival.js?v=7" defer></script>
+  <script src="player.js?v=8" defer></script>
+  <script src="arrival.js?v=8" defer></script>
   <script src="sound.js" defer></script>
   <script src="flight.js?v=6" defer></script>
 </head>
@@ -37,7 +37,7 @@
         <span id="arrival-status" role="status"><span lang="zh">正在加载校园漫游</span><span lang="en">Loading campus tour</span></span>
         <span id="arrival-value" aria-hidden="true">0%</span>
       </div>
-      <nav class="arrival-links"><a data-switch href="?render=atlas">Atlas 实时漫游</a><a href="gallery.html">校园影集</a></nav>
+      <nav class="arrival-links"><a data-switch href="?render=atlas">Atlas 实时漫游</a><a href="?render=still">静态阅读</a><a href="gallery.html">校园影集</a></nav>
       <div class="arrival-actions" hidden>
         <button type="button" id="arrival-retry"></button>
         <button type="button" id="arrival-read"></button>
@@ -47,8 +47,15 @@
   <script>
     const renderChoice=new URLSearchParams(location.search).get('render')
     if(['atlas','film'].includes(renderChoice))document.documentElement.dataset.mode='film'
-    const preferLive=renderChoice==='atlas'||(renderChoice!=='film'&&navigator.gpu&&document.documentElement.dataset.mode==='film')
+    if(renderChoice==='still')document.documentElement.dataset.mode='still'
+    const preferLive=renderChoice!=='film'&&navigator.gpu&&document.documentElement.dataset.mode==='film'
     if(preferLive){
+      // Some in-app browsers expose navigator.gpu but cannot create an adapter.
+      // Probe while the rest of the page loads. Don't fetch the 3D client on failure.
+      window.atlasAdapter=Promise.race([
+        Promise.resolve().then(()=>navigator.gpu.requestAdapter({powerPreference:'high-performance'})).catch(()=>null),
+        new Promise(resolve=>setTimeout(()=>resolve(null),3000))
+      ]).then(adapter=>adapter&&!adapter.info?.isFallbackAdapter?adapter:null)
       document.documentElement.dataset.render='atlas'
       const switcher=document.querySelector('[data-switch]')
       switcher.href='?render=film'
@@ -58,7 +65,8 @@
     if(document.documentElement.dataset.mode==='film'){
       const gate=document.getElementById('arrival')
       gate.addEventListener('cancel',e=>e.preventDefault())
-      gate.showModal()
+      if(gate.showModal)gate.showModal()
+      else document.documentElement.dataset.mode='still'
     }
   </script>
   <a class="skip" href="#intro">跳至项目简介</a>
@@ -69,7 +77,7 @@
         <div class="world" aria-hidden="true">
           <picture class="poster"><source media="(max-aspect-ratio: 1/1)" srcset="media/gate-tall.webp"><img src="media/gate.webp" alt="" width="1920" height="1200" fetchpriority="high"></picture>
           <canvas id="screen" width="2" height="2"></canvas>
-          <video id="native" preload="none" muted playsinline disablepictureinpicture></video>
+          <video id="native" preload="none" muted playsinline webkit-playsinline x5-playsinline disablepictureinpicture></video>
           <div class="film-shade"></div>
         </div>
         <section class="scene opening" aria-labelledby="main-title">

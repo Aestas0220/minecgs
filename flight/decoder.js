@@ -22,12 +22,13 @@ function fail(error){
   if(failed)return
   failed=true;clear();postMessage({error:String(error)})
 }
-let blobs
+let blobs,streaming=false
 async function setup(name,loaded){
   file='media/'+name+'.mp4'
   if(typeof VideoDecoder!=='function')throw Error('No WebCodecs')
   let config=loaded?.meta
   blobs=loaded?.blobs
+  streaming=!!loaded?.stream
   if(!config){
     const res=await fetch('media/'+name+'.json?v=5')
     if(!res.ok)throw Error('Index '+res.status)
@@ -77,9 +78,9 @@ function bytesFor(frame){
     // Range entries are managed here. Mixing an interrupted portrait response
     // with a fresh landscape request in the HTTP cache can abort a rotation.
     const clip=meta.clips?.[base/segment]
-    if(blobs)return {data:await blobs[base/segment].arrayBuffer(),start:start-clip[1]}
+    if(blobs?.[base/segment])return {data:await blobs[base/segment].arrayBuffer(),start:start-clip[1]}
     const res=clip
-      ? await fetch('media/'+clip[0],{signal:controller.signal})
+      ? await fetch('media/'+clip[0],{signal:controller.signal,cache:'force-cache'})
       : parts
       ? await fetch(file.slice(0,-4)+'-'+base+'.part',{signal:controller.signal})
       : await fetch(file,{headers:{Range:'bytes='+start+'-'+end},cache:'no-store',signal:controller.signal})
@@ -136,7 +137,7 @@ async function pump(){
   try{
     while(!failed&&!paused&&shown!==wanted){
       if(decoded.has(wanted)){display(wanted);break}
-      if(fast&&blobs&&!touring){
+      if(fast&&blobs&&!streaming&&!touring){
         const key=Math.min(group(meta.offsets.length-2),group(wanted+meta.gop/2))
         if(key===shown||Math.abs(key-wanted)>=Math.abs(shown-wanted))break
         const range=await bytesFor(key)
@@ -202,7 +203,7 @@ onmessage=({data})=>{
     seen=wanted
     if(data.frame!==wanted)direction=data.frame>wanted?1:-1
     wanted=data.frame;paused=false
-    if(blobs&&!touring&&wanted!==seen){
+    if(blobs&&!streaming&&!touring&&wanted!==seen){
       clearTimeout(settle)
       const step=Math.abs(wanted-seen)
       fast=step>=4||(step>=2&&(fast||Math.abs(wanted-shown)>meta.gop/2))

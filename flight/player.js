@@ -43,7 +43,7 @@
       if(!playing||last===target)return idle()
       if(worker)fallback()
       else failure()
-    },warming?3000:prepared()?2200:last<0?14000:9000)
+    },warming?4000:prepared()&&!prepared().stream?2200:last<0?14000:10000)
   }
   function accept(e){
     const {error,view,frame}=e.data
@@ -90,7 +90,7 @@
     const length=clips.offsets[Math.min(start+span,end+1)]-clips.offsets[start]+head
     async function load(){
       if(blob)return item.url=URL.createObjectURL(blob)
-      const response=await fetch('media/'+name,{signal:item.controller.signal})
+      const response=await fetch('media/'+name,{signal:item.controller.signal,cache:'force-cache'})
       if(response.status>=500)throw new TypeError('Film '+response.status)
       if(!response.ok)throw Error('Film '+response.status)
       const data=await response.arrayBuffer()
@@ -185,7 +185,7 @@
     try{
       const bundle=prepared()
       let meta=bundle?.meta
-      if(bundle&&meta.header){
+      if(bundle&&!bundle.stream&&meta.header){
         // Reassemble the exact fast-start MP4 from Blob slices without
         // copying decoded frames or changing src on each chapter boundary.
         const header=Uint8Array.from(atob(meta.header),s=>s.charCodeAt(0))
@@ -239,7 +239,7 @@
   }
   function openWorker(){
     try{
-      worker=new Worker('decoder.js?v=5')
+      worker=new Worker('decoder.js?v=8')
       worker.onmessage=accept
       worker.onerror=e=>{if(e.target===worker)fallback()}
       worker.postMessage({init:rendition(),frame:target,touring,loaded:prepared()})

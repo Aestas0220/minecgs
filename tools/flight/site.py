@@ -66,10 +66,17 @@ def atlas_files(manifest, folder):
     check(manifest['format'] == 4 and len(manifest['tiles']) == 240 and
           re.fullmatch('[0-9a-f]{20}', manifest['version']), 'Invalid Atlas edition')
     files = {manifest[k] for k in ('base', 'texture', 'light', 'patterns')}
+    if 'opening' in manifest:
+        preview = manifest['opening']
+        ids = preview['ids']
+        check(ids == sorted(set(ids)) and ids and all(0 <= i < 240 for i in ids), 'Invalid opening tiles')
+        check(re.fullmatch(r'[0-9a-f]{24}\.webp', preview['texture']) and
+              re.fullmatch(r'[0-9a-f]{24}\.pack', preview['base']), 'Invalid opening files')
+        files.update((preview['texture'], preview['base']))
     files.update(manifest['pages'].values())
     files.update(t[i] for t in manifest['tiles'] for i in (7, 10))
     for filename in sorted(files):
-        check(re.fullmatch(r'[0-9a-f]{24}\.(mq|pack|png|sun|mat|uv)', filename), filename)
+        check(re.fullmatch(r'[0-9a-f]{24}\.(mq|pack|png|sun|mat|uv|webp)', filename), filename)
         file = folder / filename
         check(not file.is_symlink() and file.is_file() and
               digest(file.read_bytes())[:24] == filename[:24], 'Bad Atlas payload ' + filename)
@@ -96,6 +103,7 @@ def export(source, date):
     check(list(atlas_files(index, EDITION)), 'Empty export')
     (EDITION / 'atlas.json').write_bytes(json.dumps(index, separators=(',', ':')).encode())
     print('Packaged Atlas', date, index['version'])
+    print('Run node tools/flight/opening.cjs with sharp installed to generate the fast opening.')
 
 
 def sources():

@@ -11,7 +11,7 @@ async function inflate(bytes,count,light=false) {
 }
 self.onmessage = async ({data:{id,url,count,parts}}) => {
   try {
-    const response = await fetch(url,{signal:AbortSignal.timeout(60000)});
+    const response = await fetch(url,{cache:'force-cache',signal:AbortSignal.timeout(60000)});
     if (!response.ok) throw Error('Tile HTTP ' + response.status);
     const data = new Uint8Array(await response.arrayBuffer());
     const digest = await crypto.subtle.digest('SHA-256', data);

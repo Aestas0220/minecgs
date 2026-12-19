@@ -43,13 +43,18 @@ export async function manifest(current) {
        [t[5],t[8],t[11]].some(n=>!Number.isInteger(n)||n<1||n>64000000)||
        [t[6],t[9],t[12]].some(n=>!Number.isInteger(n)||n<0||n>4000000)) ||
        m.tiles.reduce((sum,t)=>sum+t[6],0)>8000000) throw Error('Incompatible atlas');
+  if(m.opening){
+    const {base,texture,ids}=m.opening;
+    if(!validName(base,'pack')||!validName(texture,'webp')||!Array.isArray(ids)||!ids.length||
+      ids.some((n,i)=>!Number.isInteger(n)||n<0||n>=240||(i&&n<=ids[i-1])))throw Error('Invalid opening');
+  }
   return m;
 }
 class Pool {
   constructor(count){
     this.pending=new Map();
     this.workers=Array.from({length:count},()=>{
-      const w=new Worker(new URL('./decode.js',import.meta.url),{type:'module'});
+      const w=new Worker(new URL('./decode.js?v=8',import.meta.url),{type:'module'});
       w.onmessage=({data:{id,error,buffer}})=>{
         const req=this.pending.get(id);
         if(!req)return;
@@ -57,6 +62,7 @@ class Pool {
         if(error)req.reject(Error(error));else req.resolve(buffer);
       };
       w.onerror=({message})=>{
+        w.failed=true;
         for(const [id,req] of this.pending)if(req.worker===w){req.reject(Error(message));this.pending.delete(id);}
       };
       return w;
@@ -66,6 +72,7 @@ class Pool {
   request(file,count,parts){
     const id=this.serial++;
     const worker=this.workers[id%this.workers.length];
+    if(worker.failed)return Promise.reject(Error("Atlas worker unavailable"));
     return new Promise((resolve,reject)=>{
       this.pending.set(id,{resolve,reject,worker});
       worker.postMessage({id,url:urlFor(file),count,parts});
@@ -108,10 +115,10 @@ export class Renderer {
     this.suspend=false;
     this.stats={};
   }
-  async init(){
+  async init(selected){
     const gpu=navigator.gpu;
     if(!gpu)throw Error('WebGPU unavailable');
-    const adapter=await gpu.requestAdapter({powerPreference:'high-performance'});
+    const adapter=selected||await gpu.requestAdapter({powerPreference:'high-performance'});
     if(!adapter||adapter.info?.isFallbackAdapter)throw Error('Hardware adapter unavailable');
     const info=adapter.info||{};
     this.adapter=[info.vendor,info.architecture,info.description].filter(Boolean).join(' ');
@@ -128,7 +135,10 @@ export class Renderer {
     const format=gpu.getPreferredCanvasFormat();
     context.configure({device,format,alphaMode:'opaque'});
     this.context=context;
-    const code=await (await fetch(new URL('./terrain.wgsl?v=6',import.meta.url))).text();
+    const [code,response]=await Promise.all([
+      fetch(new URL('./terrain.wgsl?v=6',import.meta.url)).then(r=>r.text()),
+      fetch(new URL('./seus-sky.webp',import.meta.url))
+    ]);
     const shader=device.createShaderModule({code});
     const problems=(await shader.getCompilationInfo()).messages.filter(m=>m.type==='error');
     if(problems.length)throw Error(problems.map(m=>m.lineNum+' '+m.message).join('\n'));
@@ -143,7 +153,6 @@ export class Renderer {
     this.constants=device.createBuffer({size:112,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     this.materials=materials(device);
     this.emptySheet=device.createTexture({size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING});
-    const response=await fetch(new URL('./seus-sky.webp',import.meta.url));
     if(!response.ok)throw Error('Sky '+response.status);
     const image=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none'});
     const dome=device.createTexture({size:[image.width,image.height],format:'rgba8unorm',
@@ -166,7 +175,7 @@ export class Renderer {
       fragment:{module,entryPoint:'frag',targets:[{format:'rgba8unorm'}]}});
   }
   async texture(file){
-    const response=await fetch(urlFor(file),{signal:AbortSignal.timeout(60000)});
+    const response=await fetch(urlFor(file),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
     if(!response.ok)throw Error('Texture '+response.status);
     const blob=await response.blob();
     const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
@@ -278,16 +287,19 @@ export class Renderer {
       {binding:6,resource:this.materials.sky},{binding:7,resource:this.materials.cloudFilter},{binding:8,resource:this.dome},
       {binding:9,resource:(sheet||this.emptySheet).createView()}]});
   }
+  installSheet(data){
+    const sheet=blockSheet(this.device,data);
+    this.bindings=this.bind(this.surface,this.shadow,sheet);
+    this.sheet=sheet;
+    this.canvas.dataset.texels='16';
+  }
   loadSheet(){
     const file=this.sheetFile;
     if(!file||this.sheet||this.loadingSheet||performance.now()<this.retrySheetAt)return;
     this.loadingSheet=file;
     this.pool.request(file,512*512*4).then(data=>{
       if(this.sheetFile!==file)return;
-      const sheet=blockSheet(this.device,data);
-      this.bindings=this.bind(this.surface,this.shadow,sheet);
-      this.sheet=sheet;
-      this.canvas.dataset.texels='16';
+      this.installSheet(data);
     }).catch(err=>{
       if(this.sheetFile!==file)return;
       console.warn('Block materials unavailable',err);
@@ -313,11 +325,16 @@ export class Renderer {
       setTimeout(this.requestFrame,15500);
     }).finally(()=>{if(this.loadingSun===v)this.loadingSun=null;});
   }
-  async refresh(m){
-    if(m.version===this.version)return false;
+  async refresh(m,first=false,report=()=>{}){
+    const opening=first&&m.opening;
+    const expanding=this.partial&&m.version===this.version;
+    if(m.version===this.version&&!expanding)return false;
+    const ids=opening?new Set(opening.ids):null;
     let offset=0;
-    const parts=m.tiles.map(t=>[t[5],t[6]]);
+    const parts=[];
     const tiles=m.tiles.map(([x,z,w,d,h,bytes,n,mid,mb,mn,high,hb,hn],id)=>{
+      if(ids&&!ids.has(id))n=0;
+      else parts.push([bytes,n]);
       const tile={x,z,w,d,h,cx:x+w/2,cz:z+d/2,radius:Math.hypot(w,d,h+8)*.5,
         offset,n,mid,mb,mn,high,hb,hn,lod:0,page:m.pages?.[id]};
       offset+=n;return tile;
@@ -325,8 +342,11 @@ export class Renderer {
     // The first wide shot already has baked lighting. Avoid downloading the
     // additional occlusion texture until at least one closer LOD is in view.
     const needSun=this.sunReady||this.loadingSun;
-    const [geometry,surface,sun]=await Promise.allSettled([this.pool.request(m.base,offset,parts),this.texture(m.texture),
-      needSun?this.sun(m.light):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING})]);
+    const source=opening||m;
+    const [geometry,surface,sun]=await Promise.allSettled([
+      this.pool.request(source.base,offset,parts).then(data=>{report(22);return data;}),
+      this.texture(source.texture).then(tex=>{report(24);return tex;}),
+      expanding?null:needSun?this.sun(m.light):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING})]);
     if(geometry.status!=='fulfilled'||surface.status!=='fulfilled'||sun.status!=='fulfilled'){
       surface.value?.destroy();sun.value?.destroy();throw geometry.reason||surface.reason||sun.reason;
     }
@@ -337,10 +357,15 @@ export class Renderer {
       this.sheetFile=m.patterns;
       delete this.canvas.dataset.texels;
     }
-    const bindings=this.bind(tex,sun.value);
-    this.surface?.destroy();this.base?.destroy();this.shadow?.destroy();
-    Object.assign(this,{surface:tex,base,bindings,tiles,version:m.version,format:m.format,shadow:sun.value,
-      sunReady:!!needSun,loadingSun:null,sunFile:m.light,retrySunAt:0});
+    // The near tiles, material sheet and shadow map remain live while the full
+    // campus streams in. Swap only the distant geometry and colour texture.
+    const bindings=this.bind(tex,expanding?this.shadow:sun.value);
+    this.surface?.destroy();this.base?.destroy();
+    if(!expanding){
+      this.shadow?.destroy();
+      Object.assign(this,{shadow:sun.value,sunReady:!!needSun,loadingSun:null,sunFile:m.light,retrySunAt:0});
+    }
+    Object.assign(this,{surface:tex,base,bindings,tiles,version:m.version,format:m.format,partial:!!opening});
     this.failures.clear();
     this.canvas.dataset.version=m.version;
     this.requestFrame();
@@ -452,7 +477,7 @@ export class Renderer {
         this.cacheBytes-=v.bytes;v.gpu.destroy();this.cache.delete(k);
       }
     }
-    if(lods[1]||lods[2]||wanted.length)this.loadSun();
+    if(!this.suspend&&(lods[1]||lods[2]||wanted.length))this.loadSun();
     const pages=this.selectPages(list,f);
     this.pending=this.ready.length+this.flight+wanted.length+Number(!!this.loadingSun)+Number(!!this.loadingSheet)+this.pageFlight+pages;
     if(this.ready.length)this.requestFrame();

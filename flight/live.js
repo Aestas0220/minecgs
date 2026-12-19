@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './atlas/gpu.js?v=7'
+import {Renderer,manifest} from './atlas/gpu.js?v=8'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 
@@ -7,14 +7,14 @@ const screen=matchMedia('(max-aspect-ratio:1/1)')
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const clamp=n=>Math.max(0,Math.min(1,n))
 
-export async function live(progress){
+export async function live(progress,adapter){
   const world=document.querySelector('.world')
   const canvas=document.createElement('canvas')
   canvas.id='live'
-  world.insertBefore(canvas,world.querySelector('.film-shade'))
   let ready=false,failed=false,playing=true,visible=true,scheduled=0,windTimer=0
   let target=0,last=0,tall=screen.matches,notify=()=>{},error
   const renderer=new Renderer(canvas,invalidate,fail)
+  world.insertBefore(canvas,world.querySelector('.film-shade'))
   const observer=new IntersectionObserver(([entry])=>{
     visible=entry.isIntersecting
     if(visible)invalidate()
@@ -69,34 +69,57 @@ export async function live(progress){
       windTimer=setTimeout(invalidate,160)
     }
   }
-  let timeout
-  try{
-    progress(5)
-    const boot=async()=>{
-      await renderer.init()
-      if(failed){renderer.device.destroy();return}
-      progress(22)
-      const index=await manifest()
+  let timeout,index,percent=0
+  const advance=n=>{
+    if(failed)return
+    percent+=n
+    progress(Math.min(95,percent))
+  }
+  async function boot(){
+    advance(5)
+    // The central gate spans two 128-block cells. Queue its actual mesh
+    // and the block sheet before the distant campus or lighting pages.
+    const gpu=renderer.init(adapter).then(()=>{
+      if(failed)renderer.device.destroy()
+      else advance(13)
+    })
+    const meta=manifest().then(m=>{
+      index=m
+      advance(8)
+      return m
+    })
+    const near=meta.then(m=>{
       if(failed)return
-      progress(34)
-      await renderer.refresh(index)
+      const gateTiles=m.tiles.filter(([x,z])=>z===1408&&(x===640||x===768))
+      return Promise.all(gateTiles.map(async tile=>{
+        const data=await renderer.pool.request(tile[10],tile[12])
+        advance(8)
+        return [tile[10],data]
+      }))
+    })
+    const sheet=meta.then(async m=>{
       if(failed)return
-      progress(62)
-      draw()
-      const start=performance.now()
-      while(renderer.pending&&performance.now()-start<6000){
-        await new Promise(resolve=>setTimeout(resolve,55))
-        if(failed)return
-        draw()
-        if(renderer.sunReady&&renderer.sheet&&renderer.drawList.some(({tile,lod})=>
-          lod===2&&tile.x<=793.5&&tile.x+tile.w>793.5&&tile.z<=1476&&tile.z+tile.d>1476))break
-      }
-      progress(94)
-      await renderer.device.queue.onSubmittedWorkDone()
-      if(error)throw error
+      const data=m.patterns?await renderer.pool.request(m.patterns,512*512*4):null
+      advance(7)
+      return data
+    })
+    const scene=Promise.all([gpu,meta]).then(()=>!failed&&renderer.refresh(index,true,advance))
+    const [meshes,pixels]=await Promise.all([near,sheet,scene])
+    if(failed)return
+    if(pixels)renderer.installSheet(pixels)
+    for(const [key,data] of meshes){
+      renderer.cache.set(key,{gpu:renderer.buffer(data),bytes:data.byteLength,last:0})
+      renderer.cacheBytes+=data.byteLength
     }
+    renderer.suspend=true
+    draw()
+    renderer.suspend=false
+    await renderer.device.queue.onSubmittedWorkDone()
+    if(error)throw error
+  }
+  try{
     await Promise.race([boot(),new Promise((_,reject)=>{
-      timeout=setTimeout(()=>reject(Error('Atlas load timeout')),30000)
+      timeout=setTimeout(()=>reject(Error('Atlas load timeout')),15000)
     })])
   }catch(e){
     failed=true
@@ -104,6 +127,16 @@ export async function live(progress){
     throw e
   }finally{clearTimeout(timeout)}
   ready=true
+  async function expand(tries=0){
+    if(failed||!renderer.partial)return
+    try{await renderer.refresh(index)}
+    catch(e){
+      console.warn('Atlas background load',e)
+      if(!failed&&tries<3)setTimeout(()=>expand(tries+1),5000*(tries+1))
+    }
+  }
+  // Let the opening draw reach the screen before scheduling the full pack.
+  requestAnimationFrame(()=>expand())
   observer.observe(world)
   document.addEventListener('visibilitychange',invalidate)
   document.addEventListener('close',invalidate,true)

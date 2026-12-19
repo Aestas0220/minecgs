@@ -28,6 +28,12 @@
       const response=await fetch('media/'+path,{signal:attempt.signal,cache:reload?'reload':size?'force-cache':'default'})
       if(!response.ok)throw Error('Film '+response.status)
       if(!size)return await response.json()
+      if(!response.body?.getReader){
+        const blob=await response.blob()
+        if(blob.size!==size)throw Error('Incomplete clip')
+        report(blob.size)
+        return blob
+      }
       const reader=response.body.getReader()
       const chunks=[]
       let received=0
@@ -48,30 +54,41 @@
   }
 
   film.arrive=async()=>{
-    if(!navigator.gpu)document.querySelectorAll('[data-switch]').forEach(el=>el.hidden=true)
     if(root.dataset.render==='atlas'){
-      label.textContent=text('正在加载三维校园','Loading 3D campus')
       try{
-        const {live}=await import('./live.js?v=7')
-        window.Film=await live(progress)
-        gate.close()
-        return
+        const adapter=await window.atlasAdapter
+        if(adapter&&typeof DecompressionStream==='function'){
+          label.textContent=text('正在加载正门','Loading the main gate')
+          const {live}=await Promise.race([
+            import('./live.js?v=8'),
+            new Promise((_,reject)=>setTimeout(()=>reject(Error('Atlas module timeout')),10000))
+          ])
+          window.Film=await live(progress,adapter)
+          gate.close()
+          return
+        }
       }catch(e){
-        console.warn('Atlas unavailable',e)
-        delete root.dataset.render
-        root.dataset.atlasFallback='true'
-        gate.querySelector('[data-switch]').hidden=true
+        console.warn('Atlas startup',e)
       }
+      delete root.dataset.render
+      root.dataset.atlasFallback='true'
     }
-    return loadFilm()
+    if(!navigator.gpu||root.dataset.atlasFallback)
+      document.querySelectorAll('[data-switch]').forEach(el=>el.hidden=true)
+    // Explicit film mode still preloads the complete film. The compatibility
+    // player needs one playable segment, then follows the scroll position.
+    return loadFilm(new URLSearchParams(location.search).get('render')!=='film')
   }
-  const loadFilm=()=>new Promise(resolve=>{
+  const loadFilm=stream=>new Promise(resolve=>{
     let av1=film.preferAV1
+    // A WebView may stall even on its first small clip. Never trap readers in the gate.
+    const limit=stream?setTimeout(()=>finish(true),18000):null
     const nameForScreen=()=>film.variant()+(av1?'-av':'')
     let active,pending,done=false
     function finish(still){
       if(done)return
       done=true
+      clearTimeout(limit)
       active?.abort()
       aspect.removeEventListener('change',begin)
       reduced.removeEventListener('change',motion)
@@ -87,26 +104,28 @@
       const controller=active=new AbortController()
       const {signal}=controller
       const name=nameForScreen()
-      if(pending?.name!==name)pending={name,blobs:[]}
+      if(pending?.name!==name)pending={name,blobs:[],stream}
       const bundle=pending
       const blobs=bundle.blobs
       actions.hidden=true
-      label.textContent=root.dataset.atlasFallback?text('实时模式不可用，正在加载影片','Loading film · Atlas unavailable'):text('正在加载校园漫游','Loading campus tour')
+      label.textContent=stream?text('正在准备漫游首段','Loading the opening scene'):text('正在加载校园漫游','Loading campus tour')
       progress(0)
       try{
         const meta=bundle.meta??=await fetchFile(name+'.json?v=5',signal)
         if(signal.aborted)return
         const span=meta.span||meta.gop*3
         const sizes=meta.clips.map(([,head],i)=>head+meta.offsets[Math.min((i+1)*span,2550)]-meta.offsets[i*span])
+        if(meta.offsets.length!==2551||sizes.length!==Math.ceil(2550/span))throw Error('Invalid timeline')
+        if(stream)sizes.length=1
         const total=sizes.reduce((a,b)=>a+b,0)
-        if(!total||meta.offsets.length!==2551||sizes.length!==Math.ceil(2550/span))throw Error('Invalid timeline')
+        if(!total)throw Error('Empty film')
         const counts=sizes.map((size,i)=>blobs[i]?size:0)
         let bytes=counts.reduce((a,b)=>a+b,0),next=0
         function report(i,n){
           if(signal.aborted)return
           bytes+=n-counts[i]
           counts[i]=n
-          progress(Math.min(99,Math.floor(100*bytes/total)))
+          progress(Math.floor((stream?88:99)*bytes/total))
         }
         report(0,counts[0])
         async function load(){
@@ -145,6 +164,11 @@
         if(signal.aborted)return
         controller.abort()
         console.warn('Tour download',error)
+        if(stream){
+          if(av1){av1=false;return begin()}
+          finish(true)
+          return
+        }
         label.textContent=text('漫游加载失败','Could not load the tour')
         retry.textContent=text('重新加载','Retry')
         read.textContent=text('静态阅读','Read without video')
