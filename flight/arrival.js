@@ -60,7 +60,7 @@
         if(adapter&&typeof DecompressionStream==='function'){
           label.textContent=text('正在加载正门','Loading the main gate')
           const {live}=await Promise.race([
-            import('./live.js?v=8'),
+            import('./live.js?v=9'),
             new Promise((_,reject)=>setTimeout(()=>reject(Error('Atlas module timeout')),10000))
           ])
           window.Film=await live(progress,adapter)

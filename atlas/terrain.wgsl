@@ -160,8 +160,7 @@ fn shadowAt(pos:vec3f)->f32{
 fn distanceFog(col:vec3f,depth:f32)->vec3f{
   let span=max(0.,depth-max(50.,view.eye.y*.94));
   if(view.light.x<.5){
-    let far=min(1.,span/1600.);
-    return mix(col,vec3f(.655,.777,.929),far*far*.21);
+    return col;
   }
   let dusk=view.atmosphere.x;
   let dark=view.atmosphere.z;
@@ -245,22 +244,27 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
   var albedo=vec3f(1.);
   var relative=vec3f(1.);
   var mean=vec3f(1.);
-  if(slot!=0u&&scale<.44){
+  if(slot!=0u&&(!sunlit||scale<.44)){
     let cell=vec2i(vec2u(slot&31u,slot>>5u));
     let avg=textureLoad(blockSheet,cell,4);
     if(avg.a>0.){
-      let sample=blockSample(cell,blockUV(uv,face,in.style),scale);
+      var sample=avg;
+      if(scale<.44){sample=blockSample(cell,blockUV(uv,face,in.style),scale);}
       if((in.style&1024u)!=0u&&sample.a<.5&&scale<.14){discard;}
-      native=1.-smoothstep(.13,.44,scale);
+      native=select(1.,1.-smoothstep(.13,.44,scale),sunlit);
       mean=max(avg.rgb,vec3f(.025));
       relative=sample.rgb/mean;
       if(kind==1u){relative*=.63+.37*sample.a;}
       albedo=select(sample.rgb,col*relative,(in.style&2048u)!=0u);
+      if(!sunlit){
+        // Transition to the final mip, preserving biome tint on distant leaves.
+        albedo=mix(albedo,select(avg.rgb,col,(in.style&2048u)!=0u),smoothstep(.13,.44,scale));
+      }
     }
   }
   let amount=1.-smoothstep(.21,.78,scale);
   var tex=vec4f(1.,1.,1.,0.);
-  if(scale<.78&&native<1.){
+  if(sunlit&&scale<.78&&native<1.){
     let detail=textureSampleLevel(details,blockSampler,uv*.25,i32(kind),clamp(log2(scale*16.)-.35,0.,6.));
     tex=vec4f(mix(vec3f(1.),detail.rgb*(255./128.),amount),detail.a*amount);
   }
@@ -275,8 +279,10 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
     var result=rgb*mix(vec3f(1.),tex.rgb,.56);
     var light=rgb;
     if(in.lightUV.x>0.){
-      let exposure=textureSampleLevel(patches,smoothSampler,in.lightUV,0.).rgb;
-      result=mix(result,exposure,1.-smoothstep(.11,.46,scale));
+      if(native<1.&&scale<.46){
+        let exposure=textureSampleLevel(patches,smoothSampler,in.lightUV,0.).rgb;
+        result=mix(result,exposure,1.-smoothstep(.11,.46,scale));
+      }
       // Large horizontal rectangles may straddle a tree shadow or an eave.
       // The measured patch already contains its illumination at each point.
       if(native>0.){light=mix(rgb,lightPatch(in.lightUV,in.limits),select(.84,1.,top));}
@@ -292,7 +298,7 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
     return vec4f(distanceFog(result,depth),1.);
   }
   col*=tex.rgb;
-  if(kind==1u&&native<1.){
+  if(sunlit&&kind==1u&&native<1.){
     col*=.895+.21*noise(floor(uv)+floor(pos.y)*.013);
   }else if(kind==2u&&!top&&native<1.){
     let dirt=mix(select(0.,1.,fract(pos.y)<.75),tex.a,amount);
@@ -301,10 +307,14 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
   col=mix(col,albedo,native);
   if(kind==9u){return vec4f(mix(col,vec3f(1.,.743,.403),view.atmosphere.z*.55),1.);}
   let f=min(face,5u);
+  // Vanilla daylight uses axis shading and per-corner AO only.
+  if(!sunlit){
+    let daylightFace=select(select(.6,.8,f<4u),select(.5,1.,top),f<2u);
+    return vec4f(col*daylightFace*in.light,1.);
+  }
   let shade=shadowAt(pos);
-  let classic=array<f32,6>(.965,.50,.795,.795,.62,.62);
-  var color=col*classic[f]*in.light*(1.-.125*shade);
-  if(sunlit){
+  var color:vec3f;
+  {
     // Warm sunlight and cool diffuse sky are separate. A face turned away
     // from the sun receives no second darkening from the shadow map.
     let diffuse=array<f32,6>(.51,.32,.42,.445,.42,.44);

@@ -47,65 +47,43 @@
     if($('#map iframe')){
       $('#map iframe').title=t('MineCGS 校园地图预览')
       tellMap('lang')
+      updateMapLink()
     }
   }
   lang()
   document.addEventListener('minecgs:languagechange',lang)
   const mapHost='https://map.minecgs.com'
-  const official=['https://minecgs.com','https://www.minecgs.com'].includes(location.origin)
   const sites=new Set('campus gate entrance primary west ap middle senior arts hill sports river windows admin gym'.split(' '))
   const chapters={hero:'gate',intro:'admin',measure:'entrance',compare:'primary',memory:'arts',
     west:'west',senior:'senior',track:'sports',progress:'campus',join:'campus'}
   const chapterPlace=()=>chapters[$('.steps [aria-current]')?.hash.slice(1)]||'campus'
-  let mapMode,mapPlace,canRender=!!navigator.gpu,mapRun=0,probe,probeUntil=0
+  let mapMode,mapPlace,canRender=!!navigator.gpu,mapRun=0
+  function updateMapLink(){
+    const link=$('.map-link')
+    if(link)link.href=mapHost+'/?'+new URLSearchParams({view:currentPlace(),lang:getLanguage()})
+  }
   const currentPlace=()=>mapPlace||'campus'
   function tellMap(type){
     const frame=$('#map iframe')
     if(!frame)return
     frame.contentWindow.postMessage({type:'minecgs:'+type,lang:getLanguage()},new URL(frame.src).origin)
   }
-  // Ask only when a visitor wants 3D. Local review runs without any external
-  // map dependency. BlueMap publishes this 2 x 1 marker after the first bake.
-  function published(){
-    if(!official)return false
-    if(Date.now()<probeUntil)return probe
-    probeUntil=Date.now()+60000
-    probe=new Promise(resolve=>{
-      const image=new Image()
-      const finish=result=>{
-        clearTimeout(timeout)
-        image.onload=image.onerror=null
-        resolve(result)
-      }
-      const timeout=setTimeout(()=>finish(false),1800)
-      image.onload=()=>finish(image.naturalWidth===2&&image.naturalHeight===1)
-      image.onerror=()=>finish(false)
-      image.referrerPolicy='no-referrer'
-      image.src=mapHost+'/atlas/data/ready-v1.png?check='+Math.floor(Date.now()/60000)
-    })
-    return probe
-  }
   function mapFailure(){
     clearTimeout(mapTimer)
     if(mapMode==='atlas'){
-      if($('#map iframe')?.dataset.source==='server'){
-        // A stale marker, an older host or an interrupted update should not
-        // prevent using the complete, dated WebGPU edition from Pages.
-        probe=false
-        return showMap(currentPlace(),'atlas',true)
-      }
       canRender=false
       return showMap(currentPlace(),'plan')
     }
     $('.map-stage').classList.remove('live')
     $('#map iframe')?.remove()
-    $('.map-preview p').textContent=t('本地地图暂时无法打开，可通过 BlueMap 在线查看。')
+    $('.map-preview p').textContent=t('地图暂时无法打开，请稍后重试。')
   }
-  async function showMap(place='campus',mode=canRender?'atlas':'plan',local=false){
+  function showMap(place='campus',mode=canRender?'atlas':'plan'){
     clearTimeout(mapTimer)
     const run=++mapRun
     mapPlace=sites.has(place)?place:'campus'
     mapMode=mode
+    updateMapLink()
     for(const el of $$('#map-switch button')){
       el.setAttribute('aria-pressed',String(el.dataset.mode===mode))
       el.disabled=el.dataset.mode==='atlas'&&!canRender
@@ -116,21 +94,19 @@
     container.querySelector('iframe')?.remove()
     if(location.protocol==='file:')return mapFailure()
     $('.map-preview p').textContent=t('正在加载校园地图…')
-    const remote=mode==='atlas'&&!local&&await published()
     if(run!==mapRun||!$('#map').open)return
     const frame=document.createElement('iframe')
-    const url=new URL(mode==='atlas'?'atlas/':'atlas/plan.html',remote?mapHost:document.baseURI)
+    const url=new URL(mode==='atlas'?'atlas/':'atlas/plan.html',document.baseURI)
     url.searchParams.set('lang',getLanguage())
     url.searchParams.set('view',mapPlace)
     frame.title=t('MineCGS 校园地图预览')
-    frame.dataset.source=remote?'server':mode==='atlas'?'snapshot':'plan'
     frame.allow='fullscreen'
     frame.referrerPolicy='origin'
     frame.src=url.href
     frame.onload=()=>{if(run===mapRun)tellMap('connect')}
     frame.onerror=()=>{if(run===mapRun)mapFailure()}
     container.append(frame)
-    mapTimer=setTimeout(mapFailure,mode==='atlas'?(remote?15000:30000):12000)
+    mapTimer=setTimeout(mapFailure,mode==='atlas'?30000:12000)
   }
   for(const el of $$('#map-switch button'))el.onclick=()=>{
     if(mapMode!==el.dataset.mode)showMap(currentPlace(),el.dataset.mode)
@@ -139,7 +115,7 @@
     const frame=$('#map iframe')
     if(!frame||event.source!==frame.contentWindow||event.origin!==new URL(frame.src).origin)return
     const {type,place}=event.data||{}
-    if((type==='minecgs:place'||type==='minecgs:map-ready')&&sites.has(place))mapPlace=place
+    if((type==='minecgs:place'||type==='minecgs:map-ready')&&sites.has(place)){mapPlace=place;updateMapLink()}
     if(type==='minecgs:map-ready'){
       clearTimeout(mapTimer)
       $('.map-stage').classList.add('live')

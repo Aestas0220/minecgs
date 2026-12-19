@@ -3,29 +3,32 @@ import {frame, visibility, clamp} from './camera.js?v=6';
 import {materials,blockSheet} from './materials.js';
 
 const dataRoot=new URL('./data/',import.meta.url);
-const urlFor=file=>new URL(file,dataRoot).href;
+const urlFor=(file,root=dataRoot)=>new URL(file,root).href;
 const bytesPerQuad=16;
 const validName=(s,ext)=>typeof s==='string'&&s.endsWith('.'+ext)&&/^[0-9a-f]{24}\.[a-z]+$/.test(s);
-async function indexFile(name,revision) {
+async function indexFile(name,revision,root) {
   // BlueMap 5.28's default CLI config also supplies a shared cache lifetime.
   // Only mutable index files need a fresh URL. Hashed tiles remain cacheable.
-  const url=new URL(name,dataRoot);
+  const url=new URL(name,root);
   url.searchParams.set('check',String(Math.floor(Date.now()/15000)));
   if(revision)url.searchParams.set('v',revision);
   return fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)});
 }
-export async function manifest(current) {
+export async function manifest(current,root=dataRoot) {
   // Initial display still needs only one request. An unchanged tab reads just 21 bytes.
   let revision;
   if(current){
-    const check=await indexFile('revision.txt');
+    const check=await indexFile('revision.txt',null,root);
     if(check.ok){
       revision=(await check.text()).trim();
       if(!/^[0-9a-f]{20}$/.test(revision))throw Error('Invalid atlas revision');
       if(revision===current)return null;
+    }else if(check.status===404&&root!==dataRoot){
+      // This host has not published a live bake yet. Do not fetch a second 404.
+      return null;
     }else if(check.status!==404)throw Error('Atlas revision '+check.status);
   }
-  const res=await indexFile('atlas.json',revision);
+  const res=await indexFile('atlas.json',revision,root);
   if(!res.ok)throw Error('Atlas manifest '+res.status);
   const m=await res.json();
   if(revision&&revision!==m.version)throw Error('Atlas publication in progress');
@@ -43,18 +46,20 @@ export async function manifest(current) {
        [t[5],t[8],t[11]].some(n=>!Number.isInteger(n)||n<1||n>64000000)||
        [t[6],t[9],t[12]].some(n=>!Number.isInteger(n)||n<0||n>4000000)) ||
        m.tiles.reduce((sum,t)=>sum+t[6],0)>8000000) throw Error('Incompatible atlas');
+  if(m.vanilla&&!validName(m.vanilla,'png'))throw Error('Invalid Vanilla surface');
   if(m.opening){
     const {base,texture,ids}=m.opening;
     if(!validName(base,'pack')||!validName(texture,'webp')||!Array.isArray(ids)||!ids.length||
       ids.some((n,i)=>!Number.isInteger(n)||n<0||n>=240||(i&&n<=ids[i-1])))throw Error('Invalid opening');
   }
-  return m;
+  // Never accept a data origin supplied by a downloaded manifest.
+  return {...m,root};
 }
 class Pool {
   constructor(count){
     this.pending=new Map();
     this.workers=Array.from({length:count},()=>{
-      const w=new Worker(new URL('./decode.js?v=8',import.meta.url),{type:'module'});
+      const w=new Worker(new URL('./decode.js?v=9',import.meta.url),{type:'module'});
       w.onmessage=({data:{id,error,buffer}})=>{
         const req=this.pending.get(id);
         if(!req)return;
@@ -69,13 +74,13 @@ class Pool {
     });
     this.serial=0;
   }
-  request(file,count,parts){
+  request(file,count,parts,order,root=this.root){
     const id=this.serial++;
     const worker=this.workers[id%this.workers.length];
     if(worker.failed)return Promise.reject(Error("Atlas worker unavailable"));
     return new Promise((resolve,reject)=>{
       this.pending.set(id,{resolve,reject,worker});
-      worker.postMessage({id,url:urlFor(file),count,parts});
+      worker.postMessage({id,url:urlFor(file,root),count,parts,order});
     });
   }
 }
@@ -136,7 +141,7 @@ export class Renderer {
     context.configure({device,format,alphaMode:'opaque'});
     this.context=context;
     const [code,response]=await Promise.all([
-      fetch(new URL('./terrain.wgsl?v=6',import.meta.url)).then(r=>r.text()),
+      fetch(new URL('./terrain.wgsl?v=9',import.meta.url)).then(r=>r.text()),
       fetch(new URL('./seus-sky.webp',import.meta.url))
     ]);
     const shader=device.createShaderModule({code});
@@ -174,8 +179,8 @@ export class Renderer {
     this.mip=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vert'},
       fragment:{module,entryPoint:'frag',targets:[{format:'rgba8unorm'}]}});
   }
-  async texture(file){
-    const response=await fetch(urlFor(file),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
+  async texture(file,root=this.pool.root){
+    const response=await fetch(urlFor(file,root),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
     if(!response.ok)throw Error('Texture '+response.status);
     const blob=await response.blob();
     const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
@@ -199,6 +204,10 @@ export class Renderer {
     d.queue.submit([cmd.finish()]);
     return tex;
   }
+  mesh(data,withPage){
+    const raw=data.mesh||data;
+    return {gpu:this.buffer(raw),ranges:data.ranges,order:withPage?data.order:null,bytes:raw.byteLength+(withPage&&data.order?data.order.byteLength:0)};
+  }
   buffer(data){
     const buffer=this.device.createBuffer({size:Math.max(bytesPerQuad,data.byteLength),usage:GPUBufferUsage.VERTEX,mappedAtCreation:true});
     new Uint8Array(buffer.getMappedRange()).set(new Uint8Array(data));
@@ -218,11 +227,11 @@ export class Renderer {
       {binding:0,resource:{buffer:offsets}},{binding:1,resource:tex.createView()}]});
     return {group,bytes:coords.byteLength+4*width*height,destroy(){offsets.destroy();tex.destroy();}};
   }
-  requestPage(tile){
-    const key=tile.page,slot={last:this.frameID};
+  requestPage(tile,order){
+    const key=tile.high+tile.page,slot={last:this.frameID};
     this.pages.set(key,slot);
     this.pageFlight++;
-    this.pool.request(key,tile.hn).then(({coords,image})=>{
+    this.pool.request(tile.page,tile.hn,null,order).then(({coords,image})=>{
       try{
         if(this.pages.get(key)!==slot)return;
         slot.page=this.pageBuffer(coords,image);
@@ -244,7 +253,7 @@ export class Renderer {
     for(const entry of list){
       const {tile:t}=entry;
       if(entry.lod!==2||!t.page)continue;
-      const near=this.distance(f,t),key=t.page;
+      const near=this.distance(f,t),key=t.high+t.page;
       if(near>reach||(this.failures.get(key)||0)>performance.now())continue;
       const dx=t.cx-f.eye[0],dz=t.cz-f.eye[2];
       const side=Math.abs(dx*f.right[0]+(t.h*.5-f.eye[1])*f.right[1]+dz*f.right[2]);
@@ -259,7 +268,7 @@ export class Renderer {
         entry.page=item.page;
       }else if(!this.suspend){
         pending++;
-        if(this.pageFlight<2&&this.flight<5)this.requestPage(entry.tile);
+        if(this.pageFlight<2&&this.flight<5)this.requestPage(entry.tile,entry.order);
       }
     }
     if(this.pageBytes>this.pageLimit){
@@ -271,10 +280,10 @@ export class Renderer {
     }
     return pending;
   }
-  async sun(file) {
+  async sun(file,root=this.pool.root) {
     const dim=2816;
     // Inflating this ~8 MB surface on the main thread interrupted the first fly-in.
-    const data=await this.pool.request(file,dim*dim);
+    const data=await this.pool.request(file,dim*dim,null,null,root);
     const tex=this.device.createTexture({size:[dim,dim],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
     this.device.queue.writeTexture({texture:tex},data,{bytesPerRow:dim},[dim,dim]);
     return tex;
@@ -287,10 +296,30 @@ export class Renderer {
       {binding:6,resource:this.materials.sky},{binding:7,resource:this.materials.cloudFilter},{binding:8,resource:this.dome},
       {binding:9,resource:(sheet||this.emptySheet).createView()}]});
   }
+  // Only Vanilla needs the neutral column texture. Cache it across time
+  // switches, and retire it atomically when a new bake replaces the world.
+  loadVanilla(){
+    const file=this.vanillaFile;
+    if(!file||this.vanilla||this.loadingVanilla||performance.now()<this.retryVanillaAt)return;
+    this.loadingVanilla=file;
+    this.texture(file).then(tex=>{
+      if(this.vanillaFile!==file){tex.destroy();return;}
+      this.vanilla=tex;
+      this.vanillaBindings=this.bind(tex,this.shadow);
+    }).catch(err=>{
+      console.warn('Vanilla surface unavailable',err);
+      this.retryVanillaAt=performance.now()+15000;
+      setTimeout(this.requestFrame,15500);
+    }).finally(()=>{
+      if(this.loadingVanilla===file)this.loadingVanilla=null;
+      this.requestFrame();
+    });
+  }
   installSheet(data){
     const sheet=blockSheet(this.device,data);
     this.bindings=this.bind(this.surface,this.shadow,sheet);
     this.sheet=sheet;
+    if(this.vanilla)this.vanillaBindings=this.bind(this.vanilla,this.shadow);
     this.canvas.dataset.texels='16';
   }
   loadSheet(){
@@ -317,6 +346,7 @@ export class Renderer {
     this.sun(this.sunFile).then(tex=>{
       if(this.version!==v){tex.destroy();return;}
       this.bindings=this.bind(this.surface,tex);
+      if(this.vanilla)this.vanillaBindings=this.bind(this.vanilla,tex);
       this.shadow.destroy();this.shadow=tex;this.sunReady=true;
       this.requestFrame();
     }).catch(err=>{
@@ -344,9 +374,9 @@ export class Renderer {
     const needSun=this.sunReady||this.loadingSun;
     const source=opening||m;
     const [geometry,surface,sun]=await Promise.allSettled([
-      this.pool.request(source.base,offset,parts).then(data=>{report(22);return data;}),
-      this.texture(source.texture).then(tex=>{report(24);return tex;}),
-      expanding?null:needSun?this.sun(m.light):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING})]);
+      this.pool.request(source.base,offset,parts,null,m.root).then(data=>{report(22);return data;}),
+      this.texture(source.texture,m.root).then(tex=>{report(24);return tex;}),
+      expanding?null:needSun?this.sun(m.light,m.root):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING})]);
     if(geometry.status!=='fulfilled'||surface.status!=='fulfilled'||sun.status!=='fulfilled'){
       surface.value?.destroy();sun.value?.destroy();throw geometry.reason||surface.reason||sun.reason;
     }
@@ -360,12 +390,17 @@ export class Renderer {
     // The near tiles, material sheet and shadow map remain live while the full
     // campus streams in. Swap only the distant geometry and colour texture.
     const bindings=this.bind(tex,expanding?this.shadow:sun.value);
+    this.vanilla?.destroy();
+    this.vanilla=null;this.vanillaBindings=null;this.vanillaFile=m.vanilla;this.retryVanillaAt=0;
+    if(this.loadingVanilla!==m.vanilla)this.loadingVanilla=null;
     this.surface?.destroy();this.base?.destroy();
     if(!expanding){
       this.shadow?.destroy();
       Object.assign(this,{shadow:sun.value,sunReady:!!needSun,loadingSun:null,sunFile:m.light,retrySunAt:0});
     }
     Object.assign(this,{surface:tex,base,bindings,tiles,version:m.version,format:m.format,partial:!!opening});
+    this.pool.root=m.root;
+    this.highMeshes=new Set(tiles.map(t=>t.high));
     this.failures.clear();
     this.canvas.dataset.version=m.version;
     this.requestFrame();
@@ -388,7 +423,7 @@ export class Renderer {
   }
   fetchTile(t){
     this.flight++;
-    const item={last:this.frameID,bytes:t.count*bytesPerQuad};
+    const item={last:this.frameID,key:t.key,bytes:t.count*bytesPerQuad};
     this.cache.set(t.key,item);
     this.pool.request(t.key,t.count).then(buffer=>{
       this.ready.push({item,buffer,key:t.key});
@@ -434,8 +469,8 @@ export class Renderer {
     let uploads=0;
     while(this.ready.length&&uploads<2500000){
       const {item,buffer}=this.ready.shift();
-      item.gpu=this.buffer(buffer);
-      uploads+=buffer.byteLength;this.cacheBytes+=buffer.byteLength;
+      Object.assign(item,this.mesh(buffer,this.highMeshes.has(item.key)));
+      uploads+=(buffer.mesh||buffer).byteLength;this.cacheBytes+=item.bytes;
     }
     for(const tile of this.tiles){
       const depth=visibility(f,tile);
@@ -459,7 +494,7 @@ export class Renderer {
       }
       if(item?.gpu)item.last=id;
       lods[lod]++;
-      list.push({tile,depth,lod,gpu:item?.gpu});
+      list.push({tile,depth,lod,gpu:item?.gpu,ranges:item?.ranges,order:item?.order});
     }
     list.sort((a,b)=>a.depth-b.depth);
     if(!this.suspend&&(lods[2]||list.some(e=>e.tile.lod===2)))this.loadSheet();
@@ -477,9 +512,10 @@ export class Renderer {
         this.cacheBytes-=v.bytes;v.gpu.destroy();this.cache.delete(k);
       }
     }
-    if(!this.suspend&&(lods[1]||lods[2]||wanted.length))this.loadSun();
+    if(!this.sunlit)this.loadVanilla();
+    if(this.sunlit&&!this.suspend&&(lods[1]||lods[2]||wanted.length))this.loadSun();
     const pages=this.selectPages(list,f);
-    this.pending=this.ready.length+this.flight+wanted.length+Number(!!this.loadingSun)+Number(!!this.loadingSheet)+this.pageFlight+pages;
+    this.pending=this.ready.length+this.flight+wanted.length+Number(!!this.loadingSun)+Number(!!this.loadingVanilla)+Number(!!this.loadingSheet)+this.pageFlight+pages;
     if(this.ready.length)this.requestFrame();
     return lods;
   }
@@ -503,15 +539,31 @@ export class Renderer {
       depthStencilAttachment:{view:this.depthView,depthLoadOp:'clear',depthClearValue:0,depthStoreOp:'discard'}};
     const slot=measure?this.clock.start(desc):null;
     const pass=encoder.beginRenderPass(desc);
-    pass.setPipeline(this.pipeline);pass.setBindGroup(0,this.bindings);
+    pass.setPipeline(this.pipeline);pass.setBindGroup(0,(!this.sunlit&&this.vanillaBindings)||this.bindings);
     let last,lastPage,quads=0,calls=0;
-    for(const {tile:t,lod,gpu,page} of this.drawList){
+    for(const {tile:t,lod,gpu,page,ranges} of this.drawList){
       const count=lod===2?t.hn:lod===1?t.mn:t.n;
       if(!count)continue;
       const buffer=lod?gpu:this.base;
       const group=page?.group||this.emptyPage.group;
       if(group!==lastPage){pass.setBindGroup(1,group);lastPage=group;}
       if(last!==buffer){pass.setVertexBuffer(0,buffer);last=buffer;}
+      if(ranges){
+        // All faces on one axis behind their own plane are back-facing.
+        // Include the eye plane conservatively, using eighth-block units.
+        for(let i=0;i<6;i++){
+          const {first,end,planes}=ranges[i];
+          const cut=f.eye[i<2?1:i<4?2:0]*(i&1?8:-8)-.01;
+          let lo=0,hi=planes.length/2;
+          while(lo<hi){
+            const mid=(lo+hi)>>1;
+            if(planes[mid*2]<cut)lo=mid+1;else hi=mid;
+          }
+          const start=lo?planes[lo*2-1]:first;
+          if(start<end){pass.draw(4,end-start,0,start);quads+=end-start;calls++;}
+        }
+        continue;
+      }
       pass.draw(4,count,0,lod?0:t.offset);
       quads+=count;calls++;
     }

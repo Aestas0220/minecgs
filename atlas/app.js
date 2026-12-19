@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './gpu.js?v=6';
+import {Renderer,manifest} from './gpu.js?v=9';
 import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);
@@ -35,11 +35,11 @@ $('guide').textContent=t('拖动平移，滚轮或双指缩放。\n按住 Alt �
   'Drag to pan. Scroll or pinch to zoom.\nAlt-drag or right-drag to orbit. Twist or slide two fingers to rotate or tilt.\nArrow keys pan, Q / E rotate, Home resets.\nScale is approximate at the view centre.');
 $('place').setAttribute('aria-label',t('地点','Location'));
 $('quality').setAttribute('aria-label',t('渲染精度','Detail'));
-$('lighting').setAttribute('aria-label',t('光照风格','Lighting'));
-$('lighting').add(new Option('SEUS','sunlit'));
-$('lighting').add(new Option(t('夕照','Sunset'),'sunset'));
-$('lighting').add(new Option(t('夜景','Night'),'night'));
-$('lighting').add(new Option(t('原版感','Classic'),'classic'));
+$('lighting').setAttribute('aria-label',t('地图类型','Map type'));
+$('lighting').add(new Option(t('白天','Day'),'day'));
+$('lighting').add(new Option(t('黄昏','Sunset'),'sunset'));
+$('lighting').add(new Option(t('夜晚','Night'),'night'));
+$('lighting').add(new Option('Vanilla','vanilla'));
 canvas.setAttribute('aria-label',t('校园三维地图','3D campus map'));
 for(const k of choices)$('place').add(new Option(t(...placeLabels[k]),k));
 for(const [value,name] of [['auto',t('均衡','Balanced')],['detail',t('精细','Detailed')],['base',t('轻量','Light')]])
@@ -74,7 +74,9 @@ function fail(err){
   if(stopped)return;
   console.error(err);stopped=true;
   $('loading').hidden=true;
-  $('text').textContent=t('暂时无法显示三维地图，可打开原版。','3D unavailable. Open the original map.');
+  $('text').textContent=t('暂时无法显示三维地图。','3D unavailable.');
+  $('fallback').textContent=t('查看校园平面图','Open 2D map');
+  $('fallback').href='./plan.html?view='+initial+'&lang='+t('zh','en');
   $('message').hidden=false;$('fallback').hidden=false;
   send('unsupported');
 }
@@ -84,10 +86,12 @@ renderer.mode=$('quality').value;
 $('quality').onchange=()=>{renderer.mode=$('quality').value;invalidate();};
 let choice=params.get('lighting');
 if(!choice&&!test)try{choice=localStorage.getItem('minecgs:atlas:lighting');}catch{}
-if(['sunlit','classic','sunset','night'].includes(choice))$('lighting').value=choice;
+if(choice==='classic')choice='vanilla';
+if(choice==='sunlit')choice='day';
+if(['day','vanilla','sunset','night'].includes(choice))$('lighting').value=choice;
 function lighting(){
   const value=$('lighting').value;
-  renderer.sunlit=value!=='classic';
+  renderer.sunlit=value!=='vanilla';
   renderer.skyTime=value==='night'?1:value==='sunset' ? .54 : 0;
 }
 lighting();
@@ -236,12 +240,18 @@ $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():docum
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){invalidate();check();}});
 new ResizeObserver(()=>{if(ready&&currentPreset&&!test&&!pointer.size&& !anim)visit(currentPreset,0);else invalidate();}).observe(canvas);
 new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible){invalidate();check();}}).observe(canvas);
+// Pages always ships the latest viewer. Live bakes replace only the data,
+// after the full candidate passes validation. This works outside the iframe too.
+const liveRoot=location.origin==='https://minecgs.com'?'https://map.minecgs.com/atlas/data/':undefined;
 async function check(){
-  if(snapshot||!visible||document.hidden||!ready||stopped||test||refreshing)return;
+  if((snapshot&&!liveRoot)||!visible||document.hidden||!ready||stopped||test||refreshing)return;
   refreshing=true;
   try{
-    const next=await manifest(renderer.version);
-    if(next)await renderer.refresh(next);
+    const next=await manifest(renderer.version,liveRoot);
+    if(next){
+      await renderer.refresh(next);
+      if(snapshot){snapshot='';language();}
+    }
   }
   catch(err){console.warn('Keeping previous map',err);}
   finally{refreshing=false;}
@@ -255,7 +265,10 @@ async function main(){
   visit(initial,0);
   $('message').hidden=true;
   send('map-ready');
-  if(!test&&!snapshot)setInterval(check,30000);
+  if(!test&&(!snapshot||liveRoot)){
+    if(snapshot)check();
+    setInterval(check,30000);
+  }
   if(test){
     const {attach}=await import('./bench.js');
     attach(renderer,invalidate,c=>{currentPreset=null;move(c,0);});

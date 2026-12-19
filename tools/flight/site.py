@@ -66,6 +66,9 @@ def atlas_files(manifest, folder):
     check(manifest['format'] == 4 and len(manifest['tiles']) == 240 and
           re.fullmatch('[0-9a-f]{20}', manifest['version']), 'Invalid Atlas edition')
     files = {manifest[k] for k in ('base', 'texture', 'light', 'patterns')}
+    if 'vanilla' in manifest:
+        check(re.fullmatch(r'[0-9a-f]{24}\.png', manifest['vanilla']), 'Invalid vanilla surface')
+        files.add(manifest['vanilla'])
     if 'opening' in manifest:
         preview = manifest['opening']
         ids = preview['ids']
@@ -92,6 +95,8 @@ def export(source, date):
     check((source / 'revision.txt').read_text().strip() == source_index['version'], 'Not published')
     keys = 'format version patterns samples slots pages unlit origin size texture light base tiles'.split()
     index = {k: source_index[k] for k in keys}
+    if 'vanilla' in source_index:
+        index['vanilla'] = source_index['vanilla']
     index['edition'] = date
     check(not index['unlit'], 'Incomplete bake')
     EDITION.mkdir(exist_ok=True)

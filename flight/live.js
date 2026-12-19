@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './atlas/gpu.js?v=8'
+import {Renderer,manifest} from './atlas/gpu.js?v=9'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 
@@ -108,8 +108,9 @@ export async function live(progress,adapter){
     if(failed)return
     if(pixels)renderer.installSheet(pixels)
     for(const [key,data] of meshes){
-      renderer.cache.set(key,{gpu:renderer.buffer(data),bytes:data.byteLength,last:0})
-      renderer.cacheBytes+=data.byteLength
+      const mesh=renderer.mesh(data,true)
+      renderer.cache.set(key,{...mesh,last:0})
+      renderer.cacheBytes+=mesh.bytes
     }
     renderer.suspend=true
     draw()

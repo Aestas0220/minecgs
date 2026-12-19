@@ -89,7 +89,7 @@
       <dl class="credits">
         <div><dt>校园模型</dt><dd>MineCGS</dd></div>
         <div><dt>光影</dt><dd><a href="https://www.sonicether.com/seus/" target="_blank" rel="noopener">SEUS Renewed · Sonic Ether ↗</a></dd></div>
-        <div><dt>地图预览</dt><dd>MineCGS Atlas · BlueMap</dd></div>
+        <div><dt>地图预览</dt><dd>MineCGS Atlas</dd></div>
         <div><dt>字体</dt><dd><a href="fonts/Chill-JinshuSong-OFL.txt" target="_blank" rel="noopener">寒蝉锦书宋</a> · <a href="fonts/OFL-Bodoni-Moda.txt" target="_blank" rel="noopener">Bodoni Moda</a> · <a href="fonts/Source-Serif-4-OFL.txt" target="_blank" rel="noopener">Source Serif 4</a></dd></div>
       </dl>
       <p class="minor">本项目由学生自发发起，与学校官方无关。</p>

@@ -25,8 +25,8 @@ python -m http.server 47367 --bind 127.0.0.1 --directory _site
 
 ## 地图
 
-- 官网按需检测地图服务的就绪标记。BlueMap 扩展就绪时，弹窗使用地图服务器的 Atlas。可见页面每 30 秒检查版本，完成更新后保留视角。
-- 服务不可用时，弹窗打开 `atlas/edition/` 内标有日期的三维快照。平面图与漫游影片也有各自的制作日期。可随时通过地图右上角打开 [BlueMap](https://map.minecgs.com/)。
+- [地图子域名](https://map.minecgs.com/) 和官网弹窗共用 Pages 的 Atlas 客户端。地图打开后检查服务器的版本号，可见时每 30 秒复查。新数据校验通过后原位切换，保留视角。
+- 服务不可用时，继续使用 `atlas/edition/` 内标有日期的三维快照。平面图与漫游影片也有各自的制作日期。Cloudflare 仅跳转地图根路径和 /index.html，保留查询参数。/atlas/data/ 仍指向烘焙服务器，允许官网跨域读取。
 - [初中楼与 AP 楼](https://minecgs.com/#west)、[高中楼](https://minecgs.com/#senior)和[东操场](https://minecgs.com/#track)提供对应的地图入口。机位和双语名称在 `atlas/camera.js`，消息接口在 `flight/ui.js`、`atlas/app.js` 和 `atlas/plan.js`。
 - 要手动更新网站的备用快照，先等所有分区完成光照处理，再执行 `python tools/flight/site.py --export-atlas <数据目录> YYYY.MM.DD`。导出完成后，在装有 `sharp` 的 Node 环境中运行 `node tools/flight/opening.cjs`，从当次导出的数据生成首屏文件并更新清单。未生成时会使用完整模型启动。只提交导出清单引用的文件。可用 `python tools/flight/site.py --list` 核对网页文件列表。
 - `tools/atlas/` 保留项目自编的服务端处理与相机源码。线上渲染进程和 GitHub Pages 分开部署。服务器安装包、依赖、私有基准、原始存档及本机拍摄和测试环境不随网站分发。

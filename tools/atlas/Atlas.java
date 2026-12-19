@@ -242,6 +242,7 @@ public final class Atlas {
         }
         var tex=Surface.bake(staging,depth,measured);
         Blob raster=write(Surface.encode(tex),".png",0);
+        Blob vanilla=write(Surface.encode(Surface.vanilla(staging,swatches)),".png",0);
         System.out.printf(Locale.ROOT,"SEUS %d/%d tiles, surface %.2f MiB, %.2fs%n",captured,N,raster.size/1048576.,elapsed(start));
         StringBuilder list=new StringBuilder();
         ByteArrayOutputStream base=new ByteArrayOutputStream();
@@ -262,7 +263,7 @@ public final class Atlas {
         }
         Blob pack=write(base.toByteArray(),".pack",0);
         String patternsJSON=patterns==null?"":"\"patterns\":\""+patterns.file+"\",\"samples\":"+patterns.count+",\"slots\":"+Texels.names.size()+",";
-        String data=patternsJSON+"\"snapshots\":["+snapshots+"],\"pages\":{"+pages+"},\"unlit\":["+missing+"],\"origin\":["+Region.X+","+Region.Y+","+Region.Z+"],\"size\":["+WIDTH+","+DEPTH+
+        String data=patternsJSON+"\"vanilla\":\""+vanilla.file+"\",\"snapshots\":["+snapshots+"],\"pages\":{"+pages+"},\"unlit\":["+missing+"],\"origin\":["+Region.X+","+Region.Y+","+Region.Z+"],\"size\":["+WIDTH+","+DEPTH+
                 "],\"texture\":\""+raster.file+"\",\"light\":\""+light.file+"\",\"base\":\""+pack.file+"\",\"tiles\":[\n"+list+"\n]";
         String version=hash(data.getBytes(UTF_8)).substring(0,20);
         // Read back *all* files referenced by this version before publishing the manifest.
@@ -281,7 +282,7 @@ public final class Atlas {
                 filesForVersion.add(b.file);
             }
         }
-        for(Blob b:new Blob[]{pack,raster,light}){
+        for(Blob b:new Blob[]{pack,raster,vanilla,light}){
             if(!valid(b)){repair=true;throw new IOException("Surface check failed, will regenerate");}
             filesForVersion.add(b.file);
         }

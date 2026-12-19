@@ -113,6 +113,36 @@ final class Surface {
         }
         return indexed(img);
     }
+    // Neutral overhead albedo for the two simplified LODs. The photographic
+    // surface has directional shadows baked into it, even in full daylight.
+    static BufferedImage vanilla(Region r,Swatches sheet) {
+        int[] means=new int[1024];
+        for(int slot=sheet.loaded.nextSetBit(0);slot>=0;slot=sheet.loaded.nextSetBit(slot+1)){
+            int rgb=0;
+            for(int channel=0;channel<3;channel++){
+                int sum=0;
+                for(int j=0;j<16;j++)for(int i=0;i<16;i++){
+                    int p=((slot/32*16+j)*512+slot%32*16+i)*4;
+                    sum+=sheet.pixels[p+channel]&255;
+                }
+                rgb=(rgb<<8)|((sum+128)/256);
+            }
+            means[slot]=rgb;
+        }
+        BufferedImage img=new BufferedImage(SIZE,SIZE,BufferedImage.TYPE_INT_ARGB);
+        for(int z=0;z<Region.DEPTH;z++)for(int x=0;x<Region.WIDTH;x++){
+            int h=r.h(x,z);
+            if(h==0)continue;
+            int b=r.top(x,z),style=r.textureAt(x,h-1,z,0),slot=style&1023;
+            int c=sheet.loaded.get(slot)&&(style&Texels.TINT)==0?means[slot]:Materials.rgb(b);
+            // Short-range contact occlusion only. Keep roofs at full daylight.
+            int edges=0;
+            for(int i=0;i<8;i+=2)if(r.h(x+DX[i],z+DZ[i])>h)edges++;
+            if(Materials.kind(b)!=Materials.GLOW)c=Materials.tint(c,1.-.055*edges);
+            img.setRGB(x,z,0xff000000|c);
+        }
+        return indexed(img);
+    }
     // Quantize by color frequency with channel weighting. Keep thin white lines and infrequent hues.
     static BufferedImage indexed(BufferedImage img){
         int[] pixels=((DataBufferInt)img.getRaster().getDataBuffer()).getData();
