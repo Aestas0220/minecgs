@@ -36,8 +36,12 @@ def media(name):
     index = FLIGHT / 'media' / (name + '.json')
     meta = json.loads(index.read_bytes())
     offsets = meta['offsets']
+    av1 = name.endswith('-av')
+    span = meta.get('span', 30)
+    check(span == (60 if av1 else 30), 'Invalid clip length')
+    expected = (3, 60, 60, 2551, 43) if av1 else (2, 60, 10, 2551, 85)
     check((meta['version'], meta['fps'], meta['gop'], len(offsets), len(meta['clips']))
-          == (2, 60, 10, 2551, 85), 'Invalid film index')
+          == expected, 'Invalid film index')
     check(all(a < b for a, b in zip(offsets, offsets[1:])), 'Invalid frame positions')
     yield index
     for i, (filename, head) in enumerate(meta['clips']):
@@ -46,7 +50,7 @@ def media(name):
         data = file.read_bytes()
         check(digest(data)[:16] == filename[-20:-4], 'Changed film clip ' + filename)
         check(data[4:8] == b'ftyp' and data[head-4:head] == b'mdat' and
-              len(data) == head + offsets[(i+1)*30] - offsets[i*30], filename)
+              len(data) == head + offsets[min((i+1)*span, 2550)] - offsets[i*span], filename)
         yield file
 
 
@@ -100,7 +104,7 @@ def sources():
             img = file.read_bytes()
             check(img[8:12] == b'WEBP' and b'EXIF' not in img and b'XMP ' not in img, name)
         yield name, file
-    for variant in ('wide', 'tall'):
+    for variant in ('wide', 'tall', 'wide-av', 'tall-av'):
         for file in media(variant):
             yield 'media/' + file.name, file
     for name in CLIENT:

@@ -10,6 +10,9 @@
   let worker=null,last=-1,target=0,watchdog,bufferWait,playing=false,ready=false
   let source='',nativeOnly=params.get('player')==='video'||!ctx||!window.Worker||location.protocol==='file:'
   let receive=()=>{},forced=false,touring=false
+  const preferAV1=params.get('codec')!=='h264'&&!!native.canPlayType('video/mp4; codecs="av01.0.09M.08"')
+  let av1=preferAV1
+  const rendition=()=>source+(av1?'-av':'')
   const variant=()=>matchMedia('(max-aspect-ratio: 1/1)').matches?'tall':'wide'
   function finish(n){
     if(n<0||!playing)return
@@ -51,7 +54,7 @@
       finish(frame)
     }catch{fallback()}finally{view.close()}
   }
-  // A native seek is relative to the current half-second MP4. Paint it on
+  // A native seek is relative to the current short MP4. Paint it on
   // the same canvas so replacing the next source never blanks the last frame.
   const videos=new Map()
   let localLoad=null,clips,span,base=-1,loading=-1,seeking=-1,direction=1
@@ -152,7 +155,14 @@
   native.addEventListener('error',()=>{if(playing&&!worker&&native.getAttribute('src')&&native.error)failure()})
   async function fallback(){
     if(!playing||localLoad)return
-    if(worker){worker.terminate();worker=null}
+    if(worker){
+      worker.terminate();worker=null
+      if(av1){
+        av1=false
+        idle();guard();openWorker()
+        return
+      }
+    }
     nativeOnly=true
     idle()
     ready=false
@@ -160,7 +170,7 @@
     const session=localLoad=new AbortController()
     guard()
     try{
-      const res=await fetch('media/'+source+'.json',{signal:session.signal})
+      const res=await fetch('media/'+rendition()+'.json',{signal:session.signal})
       if(!res.ok)throw Error('Film index '+res.status)
       const meta=await res.json()
       if(session!==localLoad)return
@@ -169,7 +179,7 @@
         span=end+1
         clips={files:[[source+'.mp4',meta.offsets[0]]],offsets:meta.offsets}
       }else{
-        span=meta.gop*3
+        span=meta.span||meta.gop*3
         clips={files:meta.clips,offsets:meta.offsets}
       }
       nativeSeek()
@@ -177,6 +187,13 @@
   }
   function failure(){
     if(!playing)return
+    if(av1){
+      av1=false
+      releaseLocalVideo()
+      native.removeAttribute('src');native.load()
+      idle();fallback()
+      return
+    }
     stop()
     forced=true
     window.tour.mode('still',false)
@@ -184,14 +201,17 @@
   }
   function start(frame){
     if(playing)return
-    playing=true;source=variant();target=frame
+    playing=true;source=variant();target=frame;av1=preferAV1
     guard()
     if(nativeOnly){fallback();return}
+    openWorker()
+  }
+  function openWorker(){
     try{
-      worker=new Worker('decoder.js?v=2')
+      worker=new Worker('decoder.js?v=3')
       worker.onmessage=accept
-      worker.onerror=fallback
-      worker.postMessage({init:source,frame:target,touring})
+      worker.onerror=e=>{if(e.target===worker)fallback()}
+      worker.postMessage({init:rendition(),frame:target,touring})
     }catch{fallback()}
   }
   function stop(){
@@ -232,5 +252,5 @@
     else if(touring&&clips&&base>=0)lookAhead(base)
   }
   window.Film={want,stop,resize,tour,listen:callback=>receive=callback,
-    status:()=>({last:Math.max(0,last),target,source,renderer:forced?'still':!playing?'poster':worker?'WebCodecs':'video'})}
+    status:()=>({last:Math.max(0,last),target,source,codec:av1?'av1':'h264',renderer:forced?'still':!playing?'poster':worker?'WebCodecs':'video'})}
 })()

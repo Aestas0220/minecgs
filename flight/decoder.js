@@ -1,5 +1,5 @@
-/* Decode in groups of ten. The network cache is bounded, raw frames never span the
-   whole film and reverse playback does not have to rewind the entire stream. */
+/* Each clip starts with a keyframe. Keep compressed data in a small LRU and
+   decode only the neighbourhood of the current scroll position. */
 'use strict'
 const ranges=new Map(),decoded=new Map()
 let decoder,meta,file,segment,wanted=0,shown=-1,active=false,failed=false,paused=false
@@ -29,18 +29,19 @@ async function setup(name){
   if(!res.ok)throw Error('Index '+res.status)
   parts=res.headers.get('X-MineCGS-Parts')==='1'
   const config=await res.json()
-  const settings={codec:config.codec,description:Uint8Array.from(atob(config.avcC),s=>s.charCodeAt(0)),
-    codedWidth:config.width,codedHeight:config.height,optimizeForLatency:true}
+  settings={codec:config.codec,codedWidth:config.width,codedHeight:config.height,optimizeForLatency:true}
+  // AV1 carries its sequence header in every keyframe. Only AVC uses avcC.
+  if(config.avcC)settings.description=Uint8Array.from(atob(config.avcC),s=>s.charCodeAt(0))
   if(!(await VideoDecoder.isConfigSupported(settings)).supported)throw Error('Unsupported format')
   meta=config
-  segment=meta.gop*3
+  segment=meta.span||meta.gop*3
   decoder=new VideoDecoder({
     output(frame){
       const n=Math.round(frame.timestamp*meta.fps/1e6)
-      if(failed||paused){frame.close();return}
+      if(failed||paused||n<wanted-16||n>wanted+12){frame.close();return}
       decoded.get(n)?.close()
       decoded.set(n,frame)
-      trim(decoded,meta.gop+3,v=>v.close())
+      trim(decoded,Math.min(20,meta.gop+3),v=>v.close())
       if(n===wanted)display(n)
     },error:fail
   })
@@ -73,8 +74,7 @@ function bytesFor(frame){
       throw Error('Byte ranges unavailable')
     }
     const data=await res.arrayBuffer()
-    // A static clip contains exactly these 30 compressed samples after its
-    // fast-start MP4 header. The frame index still uses master-file offsets.
+    // The index refers to master-file offsets, excluding each clip's header.
     const head=clip?.[1]??0
     if(data.byteLength!==head+end-start+1)throw new TypeError('Incomplete range')
     return {data,start:start-head}
@@ -108,8 +108,10 @@ function display(frame) {
   shown=frame
   postMessage({frame,view},[view])
 }
+let cursor=-1,origin=-1,drain,settings
 async function pump(){
   if(active||paused||failed||!decoder||shown===wanted)return
+  clearTimeout(drain)
   active=true
   try{
     while(!failed&&!paused&&shown!==wanted){
@@ -125,13 +127,26 @@ async function pump(){
       const {data,start}=range
       if(group(wanted)!==first||paused)continue
       const limit=Math.min(first+meta.gop,meta.offsets.length-1)
-      for(let n=first;n<limit;n++){
+      if(origin!==first||wanted<cursor-12){
+        origin=first;cursor=first
+        decoder.reset()
+        decoder.configure(settings)
+      }
+      const until=Math.min(limit,Math.max(wanted+(direction>0?10:3),cursor+1))
+      while(cursor<until){
+        const n=cursor++
         decoder.decode(new EncodedVideoChunk({type:n===first?'key':'delta',
           timestamp:Math.round(n*1e6/meta.fps),duration:Math.round(1e6/meta.fps),
           data:new Uint8Array(data,meta.offsets[n]-start,meta.offsets[n+1]-meta.offsets[n])}))
       }
-      await decoder.flush()
-      if(!failed&&!paused&&group(wanted)===first&&!decoded.has(wanted))throw Error('Frame unavailable')
+      if(cursor===limit){
+        await decoder.flush()
+        origin=-1
+      }else{
+        // A decoder may buffer an extra frame. Advance it if the user stops.
+        drain=setTimeout(pump,60)
+        break
+      }
 
     }
   }catch(e){if(!failed&&!paused)fail(e)}
@@ -152,7 +167,7 @@ onmessage=({data})=>{
     return
   }
   if(data.pause){
-    paused=true
+    paused=true;origin=-1;clearTimeout(drain)
     decoded.forEach(f=>f.close());decoded.clear()
     return
   }
@@ -166,7 +181,7 @@ onmessage=({data})=>{
       if(waiting>=0&&Math.abs(waiting-base)>segment)ranges.get(waiting)?.controller.abort()
       if(touring){
         if(Math.floor(seen/segment)*segment!==base)prefetch()
-      }else if(Math.abs(seen-wanted)<meta.gop&&!ranges.has(base+direction*segment))prefetch()
+      }else if(Math.abs(seen-wanted)<10&&!ranges.has(base+direction*segment))prefetch()
     }
     if(decoded.has(wanted))display(wanted)
     else pump()
