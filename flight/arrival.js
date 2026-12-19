@@ -52,7 +52,7 @@
     if(root.dataset.render==='atlas'){
       label.textContent=text('正在加载三维校园','Loading 3D campus')
       try{
-        const {live}=await import('./live.js?v=6')
+        const {live}=await import('./live.js?v=7')
         window.Film=await live(progress)
         gate.close()
         return

@@ -350,13 +350,11 @@ export class Renderer {
     const {canvas,device}=this;
     const dpr=(window.devicePixelRatio||1)*this.scale;
     const max=device.limits.maxTextureDimension2D;
-    let w=clamp(Math.round(canvas.clientWidth*dpr),1,max),h=clamp(Math.round(canvas.clientHeight*dpr),1,max);
-    if(this.filmAspect){
-      // Render the camera gate, not the CSS crop. A portrait phone uses the square take.
-      const ratio=this.filmAspect, cap=ratio===1?1360000:3200000;
-      h=Math.max(1,Math.round(Math.min(max/ratio,Math.sqrt(cap/ratio)*Math.min(this.scale,1),Math.max(h,w/ratio))));
-      w=Math.round(h*ratio);
-    }
+    // At native density, render only the visible horizontal crop. Preserve
+    // vertical overscan on extra-wide displays for the animated object-position.
+    const w=clamp(Math.round(canvas.clientWidth*dpr),1,max);
+    const height=Math.round(canvas.clientHeight*dpr);
+    const h=clamp(this.filmAspect?Math.max(height,Math.round(w/this.filmAspect)):height,1,max);
     if(this.depth&&canvas.width===w&&canvas.height===h)return;
     canvas.width=w;canvas.height=h;
     this.depth?.destroy();

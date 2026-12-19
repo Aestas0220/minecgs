@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './atlas/gpu.js?v=6'
+import {Renderer,manifest} from './atlas/gpu.js?v=7'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 
@@ -14,16 +14,6 @@ export async function live(progress){
   world.insertBefore(canvas,world.querySelector('.film-shade'))
   let ready=false,failed=false,playing=true,visible=true,scheduled=0,windTimer=0
   let target=0,last=0,tall=screen.matches,notify=()=>{},error
-  let sampledAt=0,slow=0,fast=0
-  // Space out GPU timings. Changing the depth target every frame stalls mobile GPUs.
-  function budget(ms){
-    slow=ms>14?slow+1:0
-    fast=ms<7?fast+1:0
-    if(slow>=3||fast>=10){
-      renderer.scale=Math.min(1,Math.max(.62,renderer.scale+(slow>=3?-.14:.07)))
-      fast=slow=0
-    }
-  }
   const renderer=new Renderer(canvas,invalidate,fail)
   const observer=new IntersectionObserver(([entry])=>{
     visible=entry.isIntersecting
@@ -64,14 +54,11 @@ export async function live(progress){
     renderer.filmAspect=tall?1:1.6
     renderer.skyTime=.54*clamp((target-2020)/176)+.46*clamp((target-2196)/353)
     renderer.wind=.000044*target+(reduced.matches?0:performance.now()*.000002)
-    const now=performance.now()
-    const sample=target!==last&&now-sampledAt>200
-    if(sample)sampledAt=now
     renderer.draw({
       x:x-origin[0],y:y-origin[1],z:z-origin[2],distance:0,
       tilt:(90-down)*rad,yaw:(180-yaw)*rad,bank:bank*rad,
       fov:2*Math.atan(Math.tan(33.5*rad)/zoom)/rad
-    },sample?budget:undefined)
+    })
     if(error)throw error
     world.dataset.paint='atlas'
     const changed=last!==target
