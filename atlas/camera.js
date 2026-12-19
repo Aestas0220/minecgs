@@ -37,18 +37,22 @@ export function pose([x, z, y, distance, tilt, yaw], fov = 50) {
 export function frame(camera, width, height) {
   const {x, y, z, tilt, yaw, distance, fov} = camera;
   const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt);
-  const right = [a,0,-b], up = [-b*c,s,-a*c], back = [b*s,c,a*s];
+  const roll = camera.bank || 0, co = Math.cos(roll), si = Math.sin(roll);
+  const right = [a*co-b*c*si,s*si,-b*co-a*c*si];
+  const up = [-b*c*co-a*si,s*co,-a*c*co+b*si];
+  const back = [b*s,c,a*s];
   const eye = [x + back[0]*distance, y + back[1]*distance, z + back[2]*distance];
-  const dx = -a*x + b*z, dy = b*c*x-s*y+a*c*z;
+  const offset = v => -(x*v[0]+y*v[1]+z*v[2]);
+  const dx = offset(right), dy = offset(up);
   const dz = distance + x*back[0]+y*back[1]+z*back[2];
   const sy = 1/Math.tan(fov*Math.PI/360), sx = sy*height/width;
   const near = clamp(distance*.002, .25, 2);
   // Reversed infinite-Z projection (near maps to 1). With 32f depth this also
   // resolves thin railings on opposite ends of the campus in a single pass.
   const matrix = new Float32Array([
-    sx*a, sy*up[0],0,-back[0],
-    0,sy*s,0,-c,
-    -sx*b,sy*up[2],0,-back[2],
+    sx*right[0], sy*up[0],0,-back[0],
+    sx*right[1],sy*up[1],0,-c,
+    sx*right[2],sy*up[2],0,-back[2],
     sx*dx,sy*dy,near,dz,
   ]);
   return {matrix,eye,right,up,back,dz,sx,sy,focal:sy*height*.5};
@@ -58,7 +62,7 @@ export function visibility(f,tile) {
   // Sphere tested against four frustum planes, conservative at screen edges.
   const dx=tile.cx-f.eye[0], dy=tile.h*.5-f.eye[1], dz=tile.cz-f.eye[2];
   const depth=-(f.back[0]*dx+f.back[1]*dy+f.back[2]*dz), r=tile.radius;
-  if(depth+r<=0 || Math.abs(f.right[0]*dx+f.right[2]*dz)*f.sx>depth+r*Math.hypot(1,f.sx)
+  if(depth+r<=0 || Math.abs(f.right[0]*dx+f.right[1]*dy+f.right[2]*dz)*f.sx>depth+r*Math.hypot(1,f.sx)
       || Math.abs(f.up[0]*dx+f.up[1]*dy+f.up[2]*dz)*f.sy>depth+r*Math.hypot(1,f.sy))return 0;
   return Math.max(1,depth);
 }

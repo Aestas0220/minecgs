@@ -3,6 +3,7 @@ struct View {
   eye: vec4f,
   // Sunlit mode, horizontal and vertical focal scales, mesh format.
   light: vec4f,
+  atmosphere: vec4f, // dusk weight, wind, night weight, solar phase
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var surface: texture_2d<f32>;
@@ -34,6 +35,10 @@ struct SkyVertex {
 const SUN=vec3f(-.7000,.6300,.4375);
 const HORIZON=vec3f(.755,.845,.929);
 
+fn horizon()->vec3f{
+  return mix(mix(vec3f(.759,.803,.827),vec3f(.925,.759,.584),view.atmosphere.x),
+    vec3f(.145,.142,.184),view.atmosphere.z);
+}
 fn sky(dir:vec3f)->vec3f{
   let h=clamp(dir.y,0.,1.);
   let uv=dir.xz/(max(h,.018)*8.)+vec2f(.87,.131);
@@ -46,13 +51,37 @@ fn sky(dir:vec3f)->vec3f{
     let below=mix(vec3f(.029,.047,.096),rim,smoothstep(-.50,-.015,dir.y));
     return select(below,blue,dir.y>0.);
   }
-  // Equirectangular panorama from the same frozen daylight as the campus.
-  let voidColor=mix(vec3f(.018,.026,.047),vec3f(.116,.145,.18),smoothstep(-1.,-.25,dir.y));
-  if(dir.y<=-.39){return voidColor;}
+  let dusk=view.atmosphere.x;
+  let wind=view.atmosphere.y;
+  let dark=view.atmosphere.z;
+  let rim=horizon();
+  let below=mix(vec3f(.018,.026,.047),rim,smoothstep(-.45,.0,dir.y));
+  if(dir.y<=0.){return below;}
+  // Keep the photographed daylight sun stationary. Advect two cloud layers
+  // over a sphere, fading to the same haze as distant terrain at the horizon.
   let lon=atan2(dir.x,-dir.z)*.15915494309+.5;
-  let lat=clamp(.5-asin(clamp(dir.y,-1.,1.))*.31830988618,.0004,.9996);
-  let real=textureSampleLevel(daylight,cloudSampler,vec2f(lon,lat),0.).rgb;
-  return mix(voidColor,real,smoothstep(-.39,-.015,dir.y));
+  let lat=.5-asin(h)*.31830988618;
+  let mask=1.-smoothstep(.73,.989,dot(dir,SUN));
+  let drift=textureSampleLevel(weather,cloudSampler,dir.xz*.57+vec2f(wind,-wind*.4),1.).rb-.5;
+  let offset=vec2f(.045*sin(wind*12.),0.)+drift*.013;
+  let real=textureSampleLevel(daylight,cloudSampler,vec2f(lon,lat)+offset*mask*(1.-h*h),0.).rgb;
+  let day=mix(rim,real,smoothstep(.0,.16,h));
+  if(dusk<=0.){return day;}
+  let setting=normalize(vec3f(-1.,.265-view.atmosphere.w*.26,.045));
+  let sun=max(0.,dot(dir,setting));
+  let cover=textureSampleLevel(weather,cloudSampler,uv*.62+vec2f(wind*.44,wind*.11)+drift*.05,1.).r;
+  let veil=smoothstep(.38,.7,cover)*smoothstep(.018,.18,h);
+  let dome=mix(rim,mix(vec3f(.219,.32,.478),vec3f(.022,.043,.087),dark),sqrt(h));
+  let cloud=mix(vec3f(.83,.718,.643),vec3f(.115,.128,.16),dark);
+  // Preserve the fine daylight cirrus, excluding the baked solar disc.
+  let wisps=smoothstep(.58,.94,dot(real,vec3f(.36,.53,.11)))*mask*smoothstep(.08,.27,h);
+  let haze=mix(dome,cloud,clamp(.55*veil+.78*wisps,0.,1.));
+  let halo=vec3f(.44,.332,.174)*pow(sun,7.)+vec3f(.82,.76,.56)*pow(sun,240.);
+  let disc=1.7*smoothstep(.99978,.99994,sun);
+  let cell=floor(dir.xz/(1.+h)*640.);
+  let sparkle=fract(52.982*fract(dot(cell,vec2f(.06711,.005838))));
+  let stars=smoothstep(.9975,1.,sparkle)*dark*smoothstep(.08,.42,h)*(1.-veil)*.62;
+  return mix(day,haze+stars+(disc+halo)*(1.-dark)*(1.-.66*veil)*smoothstep(.0,.08,h),dusk);
 }
 
 @fragment fn skyFS(in:SkyVertex) -> @location(0) vec4f {
@@ -129,9 +158,22 @@ fn shadowAt(pos:vec3f)->f32{
 }
 
 fn distanceFog(col:vec3f,depth:f32)->vec3f{
-  // A bird's-eye view must retain contrast even when the eye is far above the campus.
-  let far=clamp((depth-max(85.,view.eye.y*.94))/1600.,0.,1.);
-  return mix(col,vec3f(.655,.777,.929),far*far*.21);
+  let span=max(0.,depth-max(50.,view.eye.y*.94));
+  if(view.light.x<.5){
+    let far=min(1.,span/1600.);
+    return mix(col,vec3f(.655,.777,.929),far*far*.21);
+  }
+  let dusk=view.atmosphere.x;
+  let dark=view.atmosphere.z;
+  let grey=dot(col,vec3f(.2126,.7152,.0722));
+  let base=mix(col,vec3f(grey),.075);
+  let day=base*vec3f(.986,.983,.974)+vec3f(.005,.007,.012);
+  let evening=base*vec3f(.865,.726,.605)+vec3f(.044,.04,.063);
+  let night=base*vec3f(.193,.211,.285)+vec3f(.012,.017,.036);
+  let lit=mix(mix(day,evening,dusk),night,dark);
+  // Saturating optical depth keeps the high-altitude end shot legible.
+  let optical=span*(.00046+.00031*dusk);
+  return mix(lit,horizon(),optical/(1.+optical));
 }
 
 // Use world-space UVs, not one pair of UVs stretched over a merged wall.
@@ -197,7 +239,7 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
     let blend=.06+.69*pow(max(0.,1.+dir.y),3.);
     let water=vec3f(.357,.398,.397)+warp.x*.073;
     let glint=pow(max(0.,dot(ray,SUN)),208.);
-    return vec4f(distanceFog(mix(water,sky(ray),blend)+glint*vec3f(.83,.79,.67),depth),1.);
+    return vec4f(distanceFog(mix(water,sky(ray),blend)+glint*vec3f(.83,.79,.67)*(1.-view.atmosphere.x),depth),1.);
   }
   var native=0.;
   var albedo=vec3f(1.);
@@ -246,6 +288,7 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
       let base=mix(light,mean*lum,bias);
       result=mix(result,base*relative,native);
     }
+    if(kind==9u){return vec4f(mix(result,vec3f(1.,.743,.403),view.atmosphere.z*.55),1.);}
     return vec4f(distanceFog(result,depth),1.);
   }
   col*=tex.rgb;
@@ -256,7 +299,7 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
     col=mix(col,vec3f(.522,.377,.263)*tex.rgb,dirt);
   }
   col=mix(col,albedo,native);
-  if(kind==9u){return vec4f(col,1.);}
+  if(kind==9u){return vec4f(mix(col,vec3f(1.,.743,.403),view.atmosphere.z*.55),1.);}
   let f=min(face,5u);
   let shade=shadowAt(pos);
   let classic=array<f32,6>(.965,.50,.795,.795,.62,.62);
@@ -280,7 +323,7 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
         let ripple=textureSampleLevel(weather,cloudSampler,pos.xz*.011,clamp(log2(scale*3.),0.,5.)).rb-.5;
         let ray=normalize(reflected+vec3f(ripple.x,0.,ripple.y)*.19);
         let spec=pow(max(0.,dot(ray,SUN)),148.);
-        color=mix(color*vec3f(.66,.85,.93),sky(ray),.082+.73*fresnel)+vec3f(1.,.94,.77)*spec*.55*(1.-shade);
+        color=mix(color*vec3f(.66,.85,.93),sky(ray),.082+.73*fresnel)+vec3f(1.,.94,.77)*spec*.55*(1.-shade)*(1.-view.atmosphere.x);
       }else{
         let panes=vec3f(.155,.222,.306)+vec3f(.078,.11,.145)*clamp(reflected.y*4.,0.,1.);
         color=mix(color,panes,.21+.40*fresnel)+tex.a*.095;

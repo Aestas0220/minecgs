@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FLIGHT = ROOT / 'flight'
 ATLAS = ROOT / 'atlas'
 EDITION = ATLAS / 'edition'
-SITE = """index.html install.html start.js ui.js guide.js components.js copy.js
+SITE = """gallery.html gallery.css gallery.js route.js live.js index.html install.html start.js ui.js guide.js components.js copy.js
 i18n.js install-copy.js records.js facade.js roof.js positions.js player.js
 decoder.js arrival.js sound.js flight.js base.css journey.css guide.css apple-touch-icon.png
 favicon.png minecgs-modpack.mrpack""".split()
@@ -19,6 +19,7 @@ FONTS = """bodoni.woff2 jinshu-light.woff2 jinshu-regular.woff2 source-serif4-la
 Chill-JinshuSong-OFL.txt OFL-Bodoni-Moda.txt Source-Serif-4-OFL.txt""".split()
 PICTURES = """gate gate-tall court clock school gallery gallery-10 gallery-68 west west-tall
 senior track aerial evenfall night lights return plan""".split()
+PICTURES += [f'plate-{i:02d}{suffix}' for i in range(1, 17) for suffix in ('', '-sm')]
 THUMBNAILS = "gate court portico clock gallery west senior track aerial doorway".split()
 CLIENT = """index.html app.js atlas.css gpu.js decode.js unpack.js timing.js materials.js
 terrain.wgsl camera.js plan.html plan.js seus-sky.webp""".split()

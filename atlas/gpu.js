@@ -1,5 +1,5 @@
 import {GPUClock} from './timing.js';
-import {frame, visibility, clamp} from './camera.js';
+import {frame, visibility, clamp} from './camera.js?v=6';
 import {materials,blockSheet} from './materials.js';
 
 const dataRoot=new URL('./data/',import.meta.url);
@@ -128,7 +128,7 @@ export class Renderer {
     const format=gpu.getPreferredCanvasFormat();
     context.configure({device,format,alphaMode:'opaque'});
     this.context=context;
-    const code=await (await fetch(new URL('./terrain.wgsl',import.meta.url))).text();
+    const code=await (await fetch(new URL('./terrain.wgsl?v=6',import.meta.url))).text();
     const shader=device.createShaderModule({code});
     const problems=(await shader.getCompilationInfo()).messages.filter(m=>m.type==='error');
     if(problems.length)throw Error(problems.map(m=>m.lineNum+' '+m.message).join('\n'));
@@ -140,7 +140,7 @@ export class Renderer {
       primitive:{topology:'triangle-strip',cullMode:'back'},
       depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'greater'},
     });
-    this.constants=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    this.constants=device.createBuffer({size:112,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     this.materials=materials(device);
     this.emptySheet=device.createTexture({size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING});
     const response=await fetch(new URL('./seus-sky.webp',import.meta.url));
@@ -238,7 +238,7 @@ export class Renderer {
       const near=this.distance(f,t),key=t.page;
       if(near>reach||(this.failures.get(key)||0)>performance.now())continue;
       const dx=t.cx-f.eye[0],dz=t.cz-f.eye[2];
-      const side=Math.abs(dx*f.right[0]+dz*f.right[2]);
+      const side=Math.abs(dx*f.right[0]+(t.h*.5-f.eye[1])*f.right[1]+dz*f.right[2]);
       picks.push({entry,key,score:near+.43*side});
     }
     picks.sort((a,b)=>a.score-b.score);
@@ -350,7 +350,13 @@ export class Renderer {
     const {canvas,device}=this;
     const dpr=(window.devicePixelRatio||1)*this.scale;
     const max=device.limits.maxTextureDimension2D;
-    const w=clamp(Math.round(canvas.clientWidth*dpr),1,max),h=clamp(Math.round(canvas.clientHeight*dpr),1,max);
+    let w=clamp(Math.round(canvas.clientWidth*dpr),1,max),h=clamp(Math.round(canvas.clientHeight*dpr),1,max);
+    if(this.filmAspect){
+      // Render the camera gate, not the CSS crop. A portrait phone uses the square take.
+      const ratio=this.filmAspect, cap=ratio===1?1360000:3200000;
+      h=Math.max(1,Math.round(Math.min(max/ratio,Math.sqrt(cap/ratio)*Math.min(this.scale,1),Math.max(h,w/ratio))));
+      w=Math.round(h*ratio);
+    }
     if(this.depth&&canvas.width===w&&canvas.height===h)return;
     canvas.width=w;canvas.height=h;
     this.depth?.destroy();
@@ -391,6 +397,7 @@ export class Renderer {
   }
   detail(f,tile,dist){
     if(this.mode==='base')return 0;
+    if(this.filmAspect)return dist<(tile.lod===2?172:145)?2:dist<(tile.lod?422:380)?1:0;
     // A low-DPI embed still needs the same window bays as its fullscreen view.
     const pixels=Math.max(f.focal,1640)/Math.max(dist,1);
     const high=this.mode==='detail'?4.7:6.6;
@@ -420,7 +427,7 @@ export class Renderer {
         if(item)item.last=id;
         else if((this.failures.get(key)||0)<performance.now()){
           const dx=tile.cx-f.eye[0],dz=tile.cz-f.eye[2];
-          const offAxis=Math.abs(dx*f.right[0]+dz*f.right[2])+
+          const offAxis=Math.abs(dx*f.right[0]+(tile.h*.5-f.eye[1])*f.right[1]+dz*f.right[2])+
             Math.abs(dx*f.up[0]+dz*f.up[2]+(tile.h*.5-f.eye[1])*f.up[1]);
           wanted.push({key,count:lod===2?tile.hn:tile.mn,score:dist+1.4*offAxis});
         }
@@ -458,10 +465,14 @@ export class Renderer {
     const f=frame(camera,this.canvas.width,this.canvas.height);
     const lods=this.prepare(f);
     const d=this.device;
-    const constants=new Float32Array(24);
+    const constants=new Float32Array(28);
     constants.set(f.matrix);constants.set(f.eye,16);
     constants[19]=Number(!!this.sheet);
     constants.set([Number(this.sunlit),f.sx,f.sy,this.format],20);
+    // Interpolate once per frame, including the sky and fog in the same exposure.
+    const phase=this.skyTime||0;
+    const ease=(a,b)=>{const v=clamp((phase-a)/(b-a),0,1);return v*v*(3-2*v);};
+    constants.set([ease(0,.54),this.wind||0,ease(.54,1),phase],24);
     d.queue.writeBuffer(this.constants,0,constants);
     const encoder=d.createCommandEncoder();
     const desc={colorAttachments:[{view:this.context.getCurrentTexture().createView(),

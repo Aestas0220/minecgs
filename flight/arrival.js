@@ -47,7 +47,25 @@
     }
   }
 
-  film.arrive=()=>new Promise(resolve=>{
+  film.arrive=async()=>{
+    if(!navigator.gpu)document.querySelectorAll('[data-switch]').forEach(el=>el.hidden=true)
+    if(root.dataset.render==='atlas'){
+      label.textContent=text('正在加载三维校园','Loading 3D campus')
+      try{
+        const {live}=await import('./live.js?v=6')
+        window.Film=await live(progress)
+        gate.close()
+        return
+      }catch(e){
+        console.warn('Atlas unavailable',e)
+        delete root.dataset.render
+        root.dataset.atlasFallback='true'
+        gate.querySelector('[data-switch]').hidden=true
+      }
+    }
+    return loadFilm()
+  }
+  const loadFilm=()=>new Promise(resolve=>{
     let av1=film.preferAV1
     const nameForScreen=()=>film.variant()+(av1?'-av':'')
     let active,pending,done=false
@@ -73,7 +91,7 @@
       const bundle=pending
       const blobs=bundle.blobs
       actions.hidden=true
-      label.textContent=text('正在加载校园漫游','Loading campus tour')
+      label.textContent=root.dataset.atlasFallback?text('实时模式不可用，正在加载影片','Loading film · Atlas unavailable'):text('正在加载校园漫游','Loading campus tour')
       progress(0)
       try{
         const meta=bundle.meta??=await fetchFile(name+'.json?v=5',signal)

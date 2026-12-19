@@ -25,7 +25,9 @@
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 2.5a9.5 9.5 0 0 1 0 19Z" fill="currentColor"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="M3 12l6 6L21 6" stroke-width="1.8"/></symbol>
   </defs></svg>`)
-  const nav=`<a href="${home}#intro">项目简介</a><button ${guide?'data-home-map':'data-open="map"'}>校园地图</button><a href="${home}#progress">建造进度</a><a href="${home}#join">加入我们</a>`
+  const photos='<a href="gallery.html">校园影集</a>'
+  const live=document.documentElement.dataset.render==='atlas'
+  const nav=`<a href="${home}#intro">项目简介</a><button ${guide?'data-home-map':'data-open="map"'}>校园地图</button>${photos}<a href="${home}#progress">建造进度</a><a href="${home}#join">加入我们</a>`
   const sound=guide?'':`<button id="sound" aria-pressed="false" aria-label="漫游配乐" title="漫游配乐" hidden>
     <svg viewBox="0 0 32 25" aria-hidden="true"><path d="M2 10v5M9 6v13M16 2v21M23 6v13M30 10v5"/><path d="M4 24 28 1"/></svg>
   </button>`
@@ -49,6 +51,8 @@
   const openings=guide?`<a href="${home}#hero">首屏</a>${nav}
     <button data-open="download">下载进服包</button><a href="install.html">查看安装教程</a>`:stops
   const quick=guide?'':`<div class="quick-links">
+    ${photos}
+    ${live?'<a data-switch href="?render=film">影片漫游</a>':'<a data-switch href="?render=atlas">Atlas 实时漫游</a>'}
     <button data-open="map">校园地图</button>
     <button data-open="download">下载进服包</button>
     <a href="install.html">查看安装教程</a>
@@ -96,7 +100,7 @@
     <div class="closing" aria-hidden="true"><div class="night"></div><span class="mark-type">MineCGS</span></div>
     <div class="colophon">
       <div class="copyright"><span>© 2024–2026 MineCGS</span> <span>by Aestatis &amp; LED</span></div>
-      <div class="footer-nav">${contacts}<a href="https://gexzh.com/" target="_blank" rel="noopener"><span>鸽小站</span> · <span>GCGS 校园论坛</span> ${svg('out')}</a>
+      <div class="footer-nav">${photos}${contacts}<a href="https://gexzh.com/" target="_blank" rel="noopener"><span>鸽小站</span> · <span>GCGS 校园论坛</span> ${svg('out')}</a>
       <button data-open="credits">制作与致谢</button></div>
       <a class="up" href="#${guide?'top':'hero'}"><span>回到顶部</span>${svg('up')}</a>
     </div>`

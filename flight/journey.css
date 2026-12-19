@@ -18,6 +18,9 @@
 .arrival-caption,.arrival-actions{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font:400 var(--control)/1.5 var(--serif);letter-spacing:.04em}
 #arrival-value{font:400 var(--minor)/1.5 var(--fixed);letter-spacing:0}
 html[lang=en] #arrival [lang=zh],html[lang=zh-CN] #arrival [lang=en]{display:none}
+.arrival-links{display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:12px;gap:4px 12px;font-size:var(--control)}
+.arrival-links a{display:flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:.4em;text-decoration-color:#fff7}
+@media(min-width:931px) and (max-width:1180px){:lang(en) .primary{gap:1.1em;font-size:.94em}}
 .arrival-actions{margin-top:18px;flex-wrap:wrap}
 .arrival-actions button{min-height:44px;text-decoration:underline;text-underline-offset:.35em}
 :root{--bot:max(33px,4.6svh,env(safe-area-inset-bottom));--duration:2730svh;--paper-blue:#123661}
@@ -41,8 +44,8 @@ html[lang=en] #arrival [lang=zh],html[lang=zh-CN] #arrival [lang=en]{display:non
 .world{overflow:hidden;background:#557598;z-index:0;pointer-events:none}
 .world>*:not(.film-shade),.world img,.still-clock{object-fit:cover;object-position:50% 50%}
 .world video,.world canvas{visibility:hidden}
-.world[data-paint=canvas] canvas,.world[data-paint=video] video{visibility:visible}
-.world[data-paint=canvas] .poster,.world[data-paint=video] .poster{visibility:hidden}
+.world[data-paint=atlas] #live,.world[data-paint=canvas] #screen,.world[data-paint=video] video{visibility:visible}
+.world[data-paint=atlas] .poster,.world[data-paint=canvas] .poster,.world[data-paint=video] .poster{visibility:hidden}
 .world::after{content:"";background:linear-gradient(to bottom,rgba(8,21,36,.34),rgba(8,21,36,.17) 23%,transparent 51%,transparent 62%,rgba(9,17,30,.18) 76%,rgba(6,15,25,.7));pointer-events:none}
 .film-shade{background:linear-gradient(90deg,#091728d9 0%,#0e233c83 35%,#1728431a 72%);opacity:0}
 [data-mode=film] .film-shade{will-change:opacity}
@@ -116,7 +119,7 @@ html[lang=en] .specimen h2{font:400 min(5.7vw,12svh)/1.05 var(--display);letter-
 .compare{overflow:hidden;justify-content:center;--area:100svh}
 .compare .photograph{clip-path:inset(0 50% 0 0);pointer-events:none;overflow:hidden;will-change:clip-path}
 [data-mode=film] .compare{height:100lvh}
-.world :is(#native,#screen){object-position:50% var(--framing,50%)}
+.world :is(#native,#screen,#live){object-position:50% var(--framing,50%)}
 .compare .still-clock{object-fit:cover;object-position:50% 0}
 .real-plane{width:max(100%,160svh);height:auto;aspect-ratio:8/5;left:50%;top:0;transform:translateX(-50%);overflow:hidden}
 [data-mode=film] .real-plane{width:max(100%,160lvh)}
@@ -423,7 +426,7 @@ html[lang=en] .specimen h2{font:400 min(5.7vw,12svh)/1.05 var(--display);letter-
 /* The film and the projection share a stable short viewport at the two
    overheads. Only very wide windows and retractable toolbars need a matte. */
 .world[data-fit][data-paint]{background:#09111e}
-.world[data-fit] :is(#native,#screen),.world[data-fit]::before{
+.world[data-fit] :is(#native,#screen,#live),.world[data-fit]::before{
   position:absolute;inset:0 0 auto;margin-inline:auto;width:var(--shot-width);height:var(--shot-height)
 }
 .world[data-fit]::before{

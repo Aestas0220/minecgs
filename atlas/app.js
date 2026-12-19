@@ -1,5 +1,5 @@
-import {Renderer,manifest} from './gpu.js';
-import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js';
+import {Renderer,manifest} from './gpu.js?v=6';
+import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);
 const canvas=document.querySelector('canvas');
@@ -37,6 +37,8 @@ $('place').setAttribute('aria-label',t('地点','Location'));
 $('quality').setAttribute('aria-label',t('渲染精度','Detail'));
 $('lighting').setAttribute('aria-label',t('光照风格','Lighting'));
 $('lighting').add(new Option('SEUS','sunlit'));
+$('lighting').add(new Option(t('夕照','Sunset'),'sunset'));
+$('lighting').add(new Option(t('夜景','Night'),'night'));
 $('lighting').add(new Option(t('原版感','Classic'),'classic'));
 canvas.setAttribute('aria-label',t('校园三维地图','3D campus map'));
 for(const k of choices)$('place').add(new Option(t(...placeLabels[k]),k));
@@ -82,10 +84,15 @@ renderer.mode=$('quality').value;
 $('quality').onchange=()=>{renderer.mode=$('quality').value;invalidate();};
 let choice=params.get('lighting');
 if(!choice&&!test)try{choice=localStorage.getItem('minecgs:atlas:lighting');}catch{}
-if(choice==='classic')$('lighting').value=choice;
-renderer.sunlit=$('lighting').value==='sunlit';
+if(['sunlit','classic','sunset','night'].includes(choice))$('lighting').value=choice;
+function lighting(){
+  const value=$('lighting').value;
+  renderer.sunlit=value!=='classic';
+  renderer.skyTime=value==='night'?1:value==='sunset' ? .54 : 0;
+}
+lighting();
 $('lighting').onchange=()=>{
-  renderer.sunlit=$('lighting').value==='sunlit';
+  lighting();
   try{localStorage.setItem('minecgs:atlas:lighting',$('lighting').value);}catch{}
   invalidate();
 };
@@ -118,6 +125,10 @@ function visit(name,ms=620){
   move(c,ms);
   send('place');
 }
+// Idle sky ticks only for views near the horizon. No redraw for overhead maps.
+setInterval(()=>{
+  if(!test&&!reduced.matches&&renderer.sunlit&&camera.tilt>1.08&&!anim)invalidate();
+},160);
 function render(time){
   scheduled=0;
   if(!ready||stopped||!visible||document.hidden)return;
@@ -127,6 +138,7 @@ function render(time){
     if(p>=1)anim=null;else invalidate();
   }
   try{
+    if(!test&&!reduced.matches)renderer.wind=time*.000002;
     const s=renderer.draw(camera);
     $('north').firstElementChild.style.transform='rotate('+camera.yaw+'rad)';
     const ratio=canvas.clientHeight/Math.tan(camera.fov*Math.PI/360)/camera.distance;

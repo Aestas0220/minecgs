@@ -30,6 +30,13 @@
   }
   const {t}=window.MineCGSI18n
   const max=2730, stops={hero:0,intro:260,measure:470,compare:745,memory:1020,west:1370,senior:1670,track:1920,progress:2680}
+  for(const link of $$('[data-switch]')){
+    if(doc.dataset.atlasFallback||!navigator.gpu)link.hidden=true
+    link.addEventListener('click',()=>{
+      const chapter=selected===sections.length?'join':sections[selected]||'hero'
+      link.hash=chapter
+    })
+  }
   const places=$$('.landmarks button')
   const sections=Object.keys(stops), labels=['正门','行政楼','测绘与建模','小学部钟楼','少年宫','初中楼与 AP 楼','高中楼','400 米操场','建造进度']
   const keys=[
@@ -58,7 +65,8 @@
     const k=keys.findIndex(([v])=>s<=v)
     if(k<=0)return k===0?0:keys.at(-1)[1]
     const [a,l]=keys[k-1],[b,r]=keys[k],p=rate(s,a,b)
-    return Math.round(mix(l,r,smooth(p))+(b-a)*p*(1-p)*((1-p)*velocity(k-1)-p*velocity(k)))
+    const f=mix(l,r,smooth(p))+(b-a)*p*(1-p)*((1-p)*velocity(k-1)-p*velocity(k))
+    return film.continuous?f:Math.round(f)
   }
   let filmMode=doc.dataset.mode==='film',w,h,unit,height,small,compact,topbarH,joinTop,endTop,bottom
   let target=0,current=0,raf=0,drawn=-1,pending=true,lastStamp=0,selected=-1
@@ -460,6 +468,10 @@
     pending=true;request()
   }
   function mode(next,remember=true){
+    if(next==='film'&&film.status().renderer==='still'&&film.continuous){
+      location.assign('?render=film#'+(sections[selected]||'hero'))
+      return
+    }
     if((next==='film')===filmMode)return
     stop()
     const prior=selected<0?'hero':selected===sections.length?'join':sections[selected]
