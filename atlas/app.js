@@ -1,4 +1,4 @@
-import {Renderer,manifest,liveRoot} from './gpu.js?v=10';
+import {Renderer,manifest,liveRoot} from './gpu.js?v=11';
 import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);

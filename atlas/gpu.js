@@ -118,6 +118,7 @@ export class Renderer {
     this.pageLimit=72*1024**2;
     this.failures=new Map();
     this.drawList=[];
+    this.retained=new Map();
     this.cacheBytes=0;
     this.maxBytes=104*1024**2;
     this.scale=1;
@@ -272,7 +273,7 @@ export class Renderer {
       if(item){
         item.last=this.frameID;
         entry.page=item.page;
-      }else if(!this.suspend){
+      }else if(!this.suspend&&entry.tile===this.tiles[entry.tile.id]){
         pending++;
         if(this.pageFlight<2&&this.flight<5)this.requestPage(entry.tile,entry.order);
       }
@@ -382,10 +383,10 @@ export class Renderer {
     const needSun=this.sunReady||this.loadingSun;
     const changeVanilla=this.vanillaFile!==m.vanilla;
     const changeSheet=this.sheetFile!==m.patterns;
-    // Stage changed visible geometry before retiring the current frame.
-    // Keep the rest demand-loaded. One camera can see dozens of tiles.
+    // Stage the focus first. Near-to-far draw order can put all six
+    // requests at the bottom of the screen, well outside the subject.
     const near=[];
-    if(this.version&&!expanding)for(const {tile,lod} of this.drawList){
+    if(this.version&&!expanding)for(const {tile,lod} of [...this.drawList].sort((a,b)=>a.score-b.score)){
       if(!lod)continue;
       const next=tiles[tile.id],fine=lod===2;
       const key=fine?next.high:next.mid;
@@ -420,6 +421,21 @@ export class Renderer {
       this.sheet=null;this.loadingSheet=null;this.retrySheetAt=0;
       this.sheetFile=m.patterns;
       delete this.canvas.dataset.texels;
+    }
+    // A first connection to the live world can replace hundreds of hashes.
+    // Keep only the visible, resident LODs while their replacements stream.
+    // Preserve the complete tile descriptor, including its own draw counts
+    // and lighting page. Never attach an old UV table to the new geometry.
+    // The camera may have moved while the new resources were downloading.
+    // Carry over the latest LOD hysteresis, not the value at request time.
+    if(this.tiles)for(const tile of tiles)tile.lod=this.tiles[tile.id]?.lod||0;
+    this.retained.clear();
+    if(!expanding&&!changeSheet&&this.format===m.format){
+      for(const {tile,lod} of this.drawList){
+        const next=tiles[tile.id];
+        if(lod&&(lod===2?tile.high!==next.high:tile.mid!==next.mid))
+          this.retained.set(tile.id,{tile,lod});
+      }
     }
     // The near tiles, material sheet and shadow map remain live while the full
     // campus streams in. Swap only the distant geometry and colour texture.
@@ -507,6 +523,12 @@ export class Renderer {
     if(pixels>high*(tile.lod===2 ? .90 : 1)&&dist<520)return 2;
     return pixels>(tile.lod>0?2.25:2.55)&&dist<940?1:0;
   }
+  priority(f,tile,dist){
+    const dx=tile.cx-f.eye[0],dz=tile.cz-f.eye[2],dy=tile.h*.5-f.eye[1];
+    const offAxis=Math.abs(dx*f.right[0]+dy*f.right[1]+dz*f.right[2])+
+      Math.abs(dx*f.up[0]+dz*f.up[2]+dy*f.up[1]);
+    return dist+1.4*offAxis;
+  }
   prepare(f){
     const list=this.drawList;
     list.length=0;
@@ -519,27 +541,36 @@ export class Renderer {
     }
     for(const tile of this.tiles){
       const depth=visibility(f,tile);
-      if(!depth)continue;
+      if(!depth){
+        if(this.retained.size)this.retained.delete(tile.id);
+        continue;
+      }
       const dist=this.distance(f,tile);
       let lod=this.detail(f,tile,dist);
       tile.lod=lod;
-      let item=null;
+      const score=lod?this.priority(f,tile,dist):Infinity;
+      let item=null,shown=tile;
       if(lod>0){
         const key=lod===2?tile.high:tile.mid;
         item=this.cache.get(key);
         if(item)item.last=id;
         else if((this.failures.get(key)||0)<performance.now()){
-          const dx=tile.cx-f.eye[0],dz=tile.cz-f.eye[2];
-          const offAxis=Math.abs(dx*f.right[0]+(tile.h*.5-f.eye[1])*f.right[1]+dz*f.right[2])+
-            Math.abs(dx*f.up[0]+dz*f.up[2]+(tile.h*.5-f.eye[1])*f.up[1]);
-          wanted.push({key,count:lod===2?tile.hn:tile.mn,score:dist+1.4*offAxis});
+          wanted.push({key,count:lod===2?tile.hn:tile.mn,score});
+        }
+        if(!item?.gpu&&this.retained.size){
+          const old=this.retained.get(tile.id);
+          if(old&&old.lod<=lod){
+            const cached=this.cache.get(old.lod===2?old.tile.high:old.tile.mid);
+            if(cached?.gpu){item=cached;shown=old.tile;lod=old.lod;}
+          }
         }
         if(!item?.gpu&&lod===2){item=this.cache.get(tile.mid);lod=1;}
         if(!item?.gpu)lod=0;
       }
+      if(this.retained.size&&shown===tile)this.retained.delete(tile.id);
       if(item?.gpu)item.last=id;
       lods[lod]++;
-      list.push({tile,depth,lod,gpu:item?.gpu,ranges:item?.ranges,order:item?.order});
+      list.push({tile:shown,depth,lod,score,gpu:item?.gpu,ranges:item?.ranges,order:item?.order});
     }
     list.sort((a,b)=>a.depth-b.depth);
     if(!this.suspend&&(lods[2]||list.some(e=>e.tile.lod===2)))this.loadSheet();
