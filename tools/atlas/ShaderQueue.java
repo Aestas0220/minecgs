@@ -21,6 +21,7 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     static final long SETTLE=TimeUnit.MINUTES.toNanos(4);
     final Map<Integer,Long> editedAt=new HashMap<>();
     final Set<Integer> settling=new HashSet<>();
+    final Set<Integer> retryViews=new HashSet<>();
     String idleVersion;
     volatile Snapshot latest;
     volatile boolean closing;
@@ -97,19 +98,15 @@ final class ShaderQueue implements Runnable,AutoCloseable {
             if(Survey.detail(id))order.add(id);
         }
         for(int offset=0;offset<s.tiles.length;offset++)order.add((cursor+offset)%s.tiles.length);
+        var eyes=new HashSet<Survey.Eye>();
         for(int id:order){
             if(!eligible(s,id))continue;
-            var tile=s.tiles[id];
-            // Single GPU process, one or two neighbouring tiles. A full
-            // update remains bounded even if all 240 tiles are dirty.
-            if(!batch.isEmpty()){
-                var a=batch.get(0).area();
-                if(Math.abs(tile.x()-a.x())+Math.abs(tile.z()-a.z())>Atlas.TILE)continue;
-            }
-            var selection=plan.select(tile);
-            if(!batch.isEmpty()&&Survey.sequence(List.of(batch.get(0),selection)).size()>128)continue;
+            var selection=retryViews.contains(id)?plan.retry(s.tiles[id]):plan.sweep(s.tiles[id]);
+            eyes.addAll(selection.views());
+            eyes.addAll(selection.vertical());
+            if(eyes.size()>168)break;
             batch.add(selection);
-            if(batch.size()==2)break;
+            if(batch.size()==80)break;
         }
         for(var target:batch)changed.remove(target.area().id());
         return batch;
@@ -129,7 +126,7 @@ final class ShaderQueue implements Runnable,AutoCloseable {
         try{read=Atlas.freeze(s.files,copyAll?Map.of():s.files,true);}
         catch(InterruptedIOException stop){throw stop;}
         catch(IOException e){throw new SourceChanged("Camera snapshot not ready: "+e.getMessage());}
-        if(!read.stamps().equals(s.files)){
+        if(!areas.isEmpty()&&!read.stamps().equals(s.files)){
             Region check=new Region();
             System.arraycopy(s.chunks,0,check.chunks,0,s.chunks.length);
             read.decode(check,s.files);
@@ -163,25 +160,72 @@ final class ShaderQueue implements Runnable,AutoCloseable {
         cursor=(batch.get(batch.size()-1).area().id()+1)%snap.tiles.length;
         RenderHost.status(home,"Queue "+snap.pending.size()+", preparing "+ids(batch)+", "+views.size()+" cameras");
         try(var job=new RenderHost.Session(home)){
-            host.prepare(job,read(snap,batch.stream().map(Survey.Selection::area).toList(),true),views);
-            Atlas.checkpoint();
-            host.capture(job,views,failures);
+            var capture=read(snap,List.of(),true);
+            var stale=new HashSet<Integer>();
+            if(!capture.stamps().equals(snap.files)){
+                var check=new Region();
+                System.arraycopy(snap.chunks,0,check.chunks,0,snap.chunks.length);
+                capture.decode(check,snap.files);
+                check.updateHeights();
+                var keys=Sunlight.keys(check);
+                for(var target:batch){
+                    var t=target.area();
+                    if(!keys[t.id()].equals(t.key()))stale.add(t.id());
+                }
+                if(stale.size()==batch.size())throw new SourceChanged("Waiting for latest world revision");
+                batch.removeIf(target->stale.contains(target.area().id()));
+                views=Survey.sequence(batch);
+            }
+            host.prepare(job,capture,views);
             Atlas.checkpoint();
             Region blocks=new Region();
             System.arraycopy(snap.chunks,0,blocks.chunks,0,snap.chunks.length);
             blocks.updateHeights();
             var grid=new Quads.Grid(blocks,4);
+            var finish=new HashMap<Survey.Selection,Integer>();
             for(var target:batch){
-                Atlas.checkpoint();
-                var t=target.area();
-                if(!current(t)){RenderHost.status(home,"Discarded superseded tile "+t.id());continue;}
-                var result=new Projector(new Radiance(target,job.frames)).process(meshes(blocks,grid,t));
-                try{verified(snap,List.of(t));}
-                catch(SourceChanged changed){RenderHost.status(home,changed.getMessage());continue;}
-                if(current(t))commit(t,result);else continue;
-                RenderHost.status(home,"Tile "+t.id()+" verified, tops "+result.lit()+"/"+result.visible()+
-                    ", patches "+result.mapped()+", elapsed "+Math.round(Atlas.elapsed(start)*10)/10.+"s");
+                int last=-1;
+                for(var eye:target.views())last=Math.max(last,views.indexOf(eye));
+                for(var eye:target.vertical())last=Math.max(last,views.indexOf(eye));
+                finish.put(target,last+1);
             }
+            // Decode one tile at a time while the GPU captures later views.
+            // No samples leave staging until the client confirms the shader,
+            // solar time and complete frame count.
+            var ready=new LinkedHashMap<Survey.Area,Projector.Result>();
+            var rejected=new HashSet<Integer>();
+            RenderHost.Progress project=count->{
+                for(var target:batch){
+                    Atlas.checkpoint();
+                    var t=target.area();
+                    if(finish.get(target)>count||ready.containsKey(t)||!current(t))continue;
+                    if(rejected.contains(t.id()))continue;
+                    try{
+                        ready.put(t,new Projector(new Radiance(target,job.frames)).process(meshes(blocks,grid,t)));
+                    }catch(InterruptedIOException stop){throw stop;}
+                    catch(IOException e){
+                        rejected.add(t.id());
+                        RenderHost.status(home,"Requeue tile "+t.id()+": "+e.getMessage());
+                    }
+                }
+            };
+            host.capture(job,views,failures,project);
+            project.accept(views.size());
+            retryViews.addAll(rejected);
+            if(ready.isEmpty()&&!rejected.isEmpty())throw new IOException("No valid camera samples");
+            var valid=new ArrayList<>(ready.keySet());
+            var update=read(snap,List.of(),false);
+            if(!update.stamps().equals(snap.files)){
+                update.decode(blocks,snap.files);
+                blocks.updateHeights();
+                var keys=Sunlight.keys(blocks);
+                valid.removeIf(t->!keys[t.id()].equals(t.key()));
+            }
+            for(var t:valid)if(current(t)){
+                commit(t,ready.get(t));
+                retryViews.remove(t.id());
+            }
+            RenderHost.status(home,"Verified "+valid.size()+"/"+batch.size()+" tiles in "+Math.round(Atlas.elapsed(start))+"s");
         }
     }
     @Override public void run(){

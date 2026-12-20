@@ -9,6 +9,9 @@ final class Region {
     static final int CX = WIDTH / 16, CZ = DEPTH / 16;
     static final int MAX_CHUNK = 16 * 1024 * 1024;
     static final class Chunk {
+        // Digest of the compressed record only. Region offsets and save
+        // timestamps can change without a change to this 16x16 chunk.
+        byte[] source;
         final int[][] sections = new int[(HEIGHT + 15) >> 4][];
         final Styles[] styles = new Styles[sections.length];
         // Invisible light sources and block properties may share the same mesh.
@@ -189,6 +192,7 @@ final class Region {
         return c;
     }
     void load(byte[] data,int rx,int rz) throws IOException {
+        var digest=Photo.digest();
         if(data.length<8192)throw new IOException("Region header missing");
         // The game can leave the last sector unpadded while a region is
         // open. Validate the actual chunk records, not unused trailing bytes.
@@ -213,6 +217,10 @@ final class Region {
             if(size<2||size>(data[k+3]&255)*4096-4||size>data.length-offset-4)
                 throw new IOException("Invalid sector size");
             if(!inside)continue;
+            digest.update(data,offset+4,size);
+            byte[] source=digest.digest();
+            int slot=v*CX+u;
+            if(chunks[slot]!=null&&Arrays.equals(source,chunks[slot].source))continue;
             InputStream raw=new ByteArrayInputStream(data,offset+5,size-1);
             try(InputStream decoded=switch(data[offset+4]){
                 case 1->new GZIPInputStream(raw);
@@ -222,7 +230,9 @@ final class Region {
             }){
                 byte[] bytes=decoded.readNBytes(MAX_CHUNK+1);
                 if(bytes.length>MAX_CHUNK)throw new IOException("Chunk too large");
-                chunks[v*CX+u]=chunk(new DataInputStream(new ByteArrayInputStream(bytes)),cx,cz);
+                var decodedChunk=chunk(new DataInputStream(new ByteArrayInputStream(bytes)),cx,cz);
+                decodedChunk.source=source;
+                chunks[slot]=decodedChunk;
             }
         }
     }

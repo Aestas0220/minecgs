@@ -212,7 +212,7 @@ final class Projector {
     byte[] page(byte[] photo,List<Patch> patches,int count)throws IOException{
         patches.sort(Comparator.comparingDouble((Patch p)->p.s.b*p.factor).thenComparingDouble(p->p.s.a*p.factor).reversed());
         int height=0;
-        for(int scale=8;scale>=2&&height==0;scale--)height=layout(patches,scale);
+        for(int scale=4;scale>=2&&height==0;scale--)height=layout(patches,scale);
         if(height==0)throw new IOException("UV atlas overflow");
         var image=new BufferedImage(SIZE,height,BufferedImage.TYPE_INT_RGB);
         int[] page=((java.awt.image.DataBufferInt)image.getRaster().getDataBuffer()).getData();

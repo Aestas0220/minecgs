@@ -30,6 +30,8 @@ public final class Atlas {
     String previous="";
     byte[] manifest;
     boolean repair;
+    byte[] depthCache;
+    Blob lightCache,vanillaCache,patternCache;
     // Track only obsolete assets from this process. Never sweep unrelated files in the web root.
     final Map<String,Long> retired=new HashMap<>();
     Set<String> published=Set.of();
@@ -234,17 +236,26 @@ public final class Atlas {
         if(changed==0&&!first&&!repair&&!photoEvent&&!materialEvent){
             if(!snapshot().equals(input)&&!busy)throw new IOException("Inputs changed during check");
             publishIndex(manifest,previous);
+            System.arraycopy(staging.chunks,0,world.chunks,0,world.chunks.length);
             committed=input;
             if(shaders!=null)shaders.submit(current,world,input,previous);
             System.out.println("No visual changes. Keeping current generation.");
             return 0;
         }
         Swatches swatches=new Swatches();
-        Blob patterns=input.textures==null?null:write(swatches.read(textures),".mat",swatches.loaded.cardinality());
-        staging.updateHeights();
-        String[] keys=Sunlight.keys(staging);
-        byte[] depth=Surface.project(staging);
-        Blob light=write(Surface.compress(depth),".sun",0);
+        boolean terrain=first||changed>0||repair;
+        boolean paint=terrain||materialEvent;
+        Blob patterns=!paint?patternCache:input.textures==null?null:write(swatches.read(textures),".mat",swatches.loaded.cardinality());
+        // Completed exposures never change terrain, occluders or Vanilla.
+        if(terrain)staging.updateHeights();
+        else{
+            System.arraycopy(world.height,0,staging.height,0,world.height.length);
+            System.arraycopy(world.tops,0,staging.tops,0,world.tops.length);
+            staging.maxHeight=world.maxHeight;
+        }
+        String[] keys=terrain?Sunlight.keys(staging):Arrays.stream(current).map(Tile::state).toArray(String[]::new);
+        byte[] depth=terrain?Surface.project(staging):depthCache;
+        Blob light=terrain?write(Surface.compress(depth),".sun",0):lightCache;
         Quads.Grid coarse=new Quads.Grid(staging,4);
         System.out.printf(Locale.ROOT,"Peak height %d, %.2fs%n",staging.maxHeight,elapsed(start));
         Tile[] next=current.clone();
@@ -266,10 +277,14 @@ public final class Atlas {
             if(updates%60==0)System.out.printf(Locale.ROOT,"Built %d tiles, %.2fs%n",updates,elapsed(start));
         }
         short[] measured=new short[WIDTH*DEPTH];
-        int captured=0;
+        int captured=0,seconds=0,remaining=0;
         StringJoiner missing=new StringJoiner(","),pages=new StringJoiner(","),snapshots=new StringJoiner(",");
         for(int id=0;id<N;id++){
             Tile t=next[id];
+            if(t.measured==null||t.page==null&&Survey.detail(id)){
+                seconds+=Survey.detail(id)?10:t.h>50?4:2;
+                remaining++;
+            }
             snapshots.add("\""+t.state+"\"");
             if(t.measured==null){missing.add(Integer.toString(id));continue;}
             if(t.page==null&&Survey.detail(id))missing.add(Integer.toString(id));
@@ -279,7 +294,7 @@ public final class Atlas {
         }
         var tex=Surface.bake(staging,depth,measured);
         Blob raster=write(Surface.encode(tex),".png",0);
-        Blob vanilla=write(Surface.encode(Surface.vanilla(staging,swatches)),".png",0);
+        Blob vanilla=paint?write(Surface.encode(Surface.vanilla(staging,swatches)),".png",0):vanillaCache;
         System.out.printf(Locale.ROOT,"SEUS %d/%d tiles, surface %.2f MiB, %.2fs%n",captured,N,raster.size/1048576.,elapsed(start));
         StringBuilder list=new StringBuilder();
         ByteArrayOutputStream base=new ByteArrayOutputStream();
@@ -300,6 +315,10 @@ public final class Atlas {
         }
         Blob pack=write(base.toByteArray(),".pack",0);
         String patternsJSON=patterns==null?"":"\"patterns\":\""+patterns.file+"\",\"samples\":"+patterns.count+",\"slots\":"+Texels.names.size()+",\"plains\":true,";
+        if(shaders!=null&&remaining>0){
+            seconds+=30*Math.max((remaining+79)/80,(seconds+259)/260);
+            patternsJSON+="\"bakeSeconds\":"+seconds+",";
+        }
         String data=patternsJSON+"\"vanilla\":\""+vanilla.file+"\",\"snapshots\":["+snapshots+"],\"pages\":{"+pages+"},\"unlit\":["+missing+"],\"origin\":["+Region.X+","+Region.Y+","+Region.Z+"],\"size\":["+WIDTH+","+DEPTH+
                 "],\"texture\":\""+raster.file+"\",\"light\":\""+light.file+"\",\"base\":\""+pack.file+"\",\"tiles\":[\n"+list+"\n]";
         String version=hash(data.getBytes(UTF_8)).substring(0,20);
@@ -332,6 +351,12 @@ public final class Atlas {
         publishIndex(bytes,version);
         manifest=bytes;
         System.arraycopy(staging.chunks,0,world.chunks,0,world.chunks.length);
+        if(terrain){
+            System.arraycopy(staging.height,0,world.height,0,world.height.length);
+            System.arraycopy(staging.tops,0,world.tops,0,world.tops.length);
+            world.maxHeight=staging.maxHeight;
+        }
+        depthCache=depth;lightCache=light;vanillaCache=vanilla;patternCache=patterns;
         current=next;committed=input;previous=version;repair=false;
         keep(filesForVersion);
         if(shaders!=null)shaders.submit(current,world,input,version);
@@ -372,7 +397,14 @@ public final class Atlas {
             boolean engine=Boolean.getBoolean("atlas.supervised")||Files.isDirectory(Path.of("atlas-render/runtime"));
             try(ShaderQueue queue=engine?new ShaderQueue(photos):null){
                 shaders=queue;
-                monitor(quiet,poll,idle);
+                Thread displays=new Thread(()->{
+                    try{Displays.main(new String[]{region.resolveSibling("entities").toString(),output.toString()});}
+                    catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+                    catch(Exception ex){System.err.println("Atlas displays: "+ex.getMessage());}
+                },"Atlas displays");
+                displays.setDaemon(true);
+                if(Files.isDirectory(region.resolveSibling("entities")))displays.start();
+                try{monitor(quiet,poll,idle);}finally{displays.interrupt();}
             }finally{shaders=null;}
         }
     }

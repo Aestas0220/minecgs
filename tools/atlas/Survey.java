@@ -47,7 +47,7 @@ final class Survey {
                     max(.25,min(1.,(forward+r)/(dist+45)))/(dist+34);
         }
     }
-    final List<Eye> side=new ArrayList<>(),down=new ArrayList<>();
+    final List<Eye> landmarks=new ArrayList<>();
     final Map<Integer,List<Eye>> main=new HashMap<>();
     Survey(Area[] all)throws IOException{
         for(Area t:all){
@@ -58,42 +58,48 @@ final class Survey {
                 new Eye("s"+n,x,y,z+88,180,34,76),new Eye("w"+n,x-88,y,z,-90,34,76),
                 new Eye("n"+n,x,y,z-88,0,34,76),new Eye("e"+n,x+88,y,z,90,34,76));
             main.put(t.id,shots);
-            side.addAll(shots.subList(1,5));
-        }
-        for(int i=0;i<19;i++)for(int j=0;j<13;j++){
-            int x=964+52*j,z=-2070+52*i;
-            if(z< -1710&&x>1180&&x<1430)continue;
-            for(int k=0;k<4;k++)side.add(new Eye("inner-"+i+"-"+j+"-"+k,x,-18,z,
-                k*90+(((i+j)&1)>0?12:-12),30,79));
-        }
-        for(int j=6;j<24;j++)for(int i=6;i<18;i++){
-            down.add(new Eye("down-"+i+"-"+j,Region.X+i*64+32,30,Region.Z+j*64+32,180,90,88));
         }
         try(InputStream stream=Survey.class.getResourceAsStream("/landmarks.txt")){
             if(stream==null)throw new IOException("Missing campus survey points");
             for(String line:new String(stream.readAllBytes(),UTF_8).lines().toList()){
                 if(line.isBlank())continue;
                 var p=line.split("\\s+");
-                side.add(new Eye(p[0],Double.parseDouble(p[1]),Double.parseDouble(p[2]),
+                landmarks.add(new Eye(p[0],Double.parseDouble(p[1]),Double.parseDouble(p[2]),
                     Double.parseDouble(p[3]),Double.parseDouble(p[4]),Double.parseDouble(p[5]),Integer.parseInt(p[6])));
             }
         }
     }
-    record Ranked(Eye eye,double score){}
-    record Selection(Area area,List<Eye> views,List<Eye> vertical){}
-    Selection select(Area target){
-        var views=new ArrayList<>(main.get(target.id));
-        List<Ranked> extras=new ArrayList<>();
-        for(var s:side){
-            if(views.contains(s))continue;
-            double score=s.score(target);
-            if(score>0)extras.add(new Ranked(s,score));
+    // One overhead per tile. Keep four facade angles and the authored
+    // ground-level cameras on campus. Share views across tile boundaries.
+    Selection sweep(Area t){
+        var primary=main.get(t.id);
+        var views=new ArrayList<Eye>();
+        var top=primary.get(0);
+        // The low outskirts need to stay inside Sodium's vertical draw
+        // distance, even when the camera falls back to nine chunks.
+        views.add(t.detailed()?top:new Eye(top.name,top.x,top.y-34,top.z,180,90,95));
+        if(t.detailed()){
+            views.addAll(primary.subList(1,5));
+            for(var eye:landmarks)if(eye.score(t)>0&&!eye.name.startsWith("ref-night")&&
+                    !eye.name.equals("sky"))views.add(eye);
+        }else if(t.h>50){
+            views.add(primary.get(1+(t.id%4)));
         }
-        extras.sort(Comparator.comparingDouble(Ranked::score).reversed().thenComparing(v->v.eye.name));
-        for(int i=0;i<min(42,extras.size());i++)views.add(extras.get(i).eye);
-        var vertical=down.stream().filter(s->abs(s.x-target.x-target.w*.5)<=target.w*.5+92&&
-                abs(s.z-target.z-target.d*.5)<=target.d*.5+92).toList();
-        return new Selection(target,views,vertical);
+        return new Selection(t,views,List.of());
+    }
+    record Selection(Area area,List<Eye> views,List<Eye> vertical){}
+    Selection retry(Area t){
+        // Far clip can remove the ground from a high oblique or overhead
+        // view on small GPUs. Revisit failed areas with a closer, wider lens.
+        var views=new ArrayList<>(sweep(t).views);
+        var top=views.get(0);
+        views.set(0,new Eye(top.name,top.x,top.y-31,top.z,180,90,96));
+        var vertical=new ArrayList<Eye>();
+        for(int dx:new int[]{-1,1})for(int dz:new int[]{-1,1}){
+            double x=top.x+dx*t.w*.25,z=top.z+dz*t.d*.25;
+            vertical.add(new Eye("near-"+t.id+"-"+vertical.size(),x,Region.Y+Math.min(t.h,76)+42,z,180,90,91));
+        }
+        return new Selection(t,views,vertical);
     }
     // Keep neighbouring cameras together to avoid reloading chunks. Shared
     // sources in adjacent tiles are rendered once, even for different LODs.

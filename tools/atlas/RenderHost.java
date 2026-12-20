@@ -134,7 +134,7 @@ final class RenderHost {
         }
     }
     void prepare(Session job,Atlas.RegionRead regions,List<Survey.Eye> views)throws IOException{
-        if(views.isEmpty()||views.size()>128)throw new IOException("Survey size out of bounds");
+        if(views.isEmpty()||views.size()>168)throw new IOException("Survey size out of bounds");
         if(Files.getFileStore(job.dir).getUsableSpace()<768L*1024*1024+views.size()*17L*1024*1024)
             throw new IOException("Need free space for a private survey");
         Files.createDirectories(job.frames);
@@ -171,13 +171,19 @@ final class RenderHost {
             "-XX:ReservedCodeCacheSize=128m","-XX:TieredStopAtLevel=1","-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=20",
             "-Dfile.encoding=UTF-8","--sun-misc-unsafe-memory-access=allow","--enable-native-access=ALL-UNNAMED",
             "-Datlas.stage="+job.client,"-Datlas.output="+job.frames,"-Datlas.owner="+ProcessHandle.current().pid(),
-            "-Datlas.ticks=8350","-Datlas.warm=28","-Datlas.depth=true","-Datlas.side="+size,"-cp",cp.toString(),
+            "-Datlas.ticks=8350","-Datlas.warm=18","-Datlas.depth=true","-Datlas.side="+size,"-cp",cp.toString(),
             "net.fabricmc.loader.impl.launch.knot.KnotClient","--username",name,"--uuid",uuid.toString(),
             "--version","26.2","--gameDir",job.client.toString(),"--assetsDir",runtime.resolve("assets").toString(),
             "--assetIndex","32","--accessToken","0","--width",Integer.toString(size),"--height",Integer.toString(size));
     }
     void capture(Session job,List<Survey.Eye> sequence,int failures)throws IOException,InterruptedException{
+        capture(job,sequence,failures,count->{});
+    }
+    interface Progress {void accept(int count)throws IOException;}
+    void capture(Session job,List<Survey.Eye> sequence,int failures,Progress consumer)throws IOException,InterruptedException{
         var budget=budget(failures);
+        if(sequence.size()>32&&budget.size>1280)
+            budget=new Capacity(1280,budget.heap,10,budget.commit,budget.physical,budget.vram);
         int size=budget.size;
         Files.writeString(job.client.resolve("options.txt"),OPTIONS.replace("renderDistance:12","renderDistance:"+budget.chunks));
         status(home,"Free MiB: commit "+budget.commit+", RAM "+budget.physical+", GPU "+budget.vram+
@@ -224,7 +230,10 @@ final class RenderHost {
             },"Atlas client log");
             logs.setDaemon(true);logs.start();
             long start=System.nanoTime();
-            while(!p.waitFor(1,TimeUnit.SECONDS)){
+            while(!p.waitFor(250,TimeUnit.MILLISECONDS)){
+                // SHOT precedes the screenshot callback. Only the previous
+                // shot has both files closed at this point.
+                consumer.accept(lines.get()-1);
                 if(Atlas.elapsed(progress.get())>180||Atlas.elapsed(start)>1800)
                     throw new IOException("Render timeout, check Windows graphics session and last-client.log");
             }
