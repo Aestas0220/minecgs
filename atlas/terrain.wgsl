@@ -218,7 +218,11 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
   let scale=max(length(dpdx(uv)),length(dpdy(uv)));
   let depth=1./max(in.position.w,.00001);
   let sunlit=view.light.x>.5;
-  let slot=in.style&1023u;
+  let source=in.style&1023u;
+  // The second half of the same sheet is pre-tinted using the campus biome.
+  // Keep older editions and photographed materials on their original slots.
+  let plant=!sunlit&&view.eye.w>1.5&&source!=0u&&(kind==1u||kind==2u);
+  let slot=select(source,source+512u,plant);
   if((in.style&32768u)!=0u&&slot==0u&&face>=2u&&scale<.15){
     let cell=abs(fract(uv)-.5);
     let bars=abs(fract(uv.x*2.+.5)-.5);
@@ -255,10 +259,11 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
       mean=max(avg.rgb,vec3f(.025));
       relative=sample.rgb/mean;
       if(kind==1u){relative*=.63+.37*sample.a;}
-      albedo=select(sample.rgb,col*relative,(in.style&2048u)!=0u);
+      let dyed=(in.style&2048u)!=0u&&!plant;
+      albedo=select(sample.rgb,col*relative,dyed);
       if(!sunlit){
         // Transition to the final mip, preserving biome tint on distant leaves.
-        albedo=mix(albedo,select(avg.rgb,col,(in.style&2048u)!=0u),smoothstep(.13,.44,scale));
+        albedo=mix(albedo,select(avg.rgb,col,dyed),smoothstep(.13,.44,scale));
       }
     }
   }
@@ -309,7 +314,10 @@ fn lightPatch(p:vec2f,box:vec4f)->vec3f {
   let f=min(face,5u);
   // Vanilla daylight uses axis shading and per-corner AO only.
   if(!sunlit){
-    let daylightFace=select(select(.6,.8,f<4u),select(.5,1.,top),f<2u);
+    // BlueMap shades vertical normals against the normalized (1, .5)
+    // direction, gradually losing the effect at overview distances.
+    let dim=select(select(.357771,.178885,f<4u),select(.6,0.,top),f<2u);
+    let daylightFace=1.-dim*(1.-smoothstep(50.,1000.,depth));
     return vec4f(col*daylightFace*in.light,1.);
   }
   let shade=shadowAt(pos);

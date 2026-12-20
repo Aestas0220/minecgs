@@ -33,6 +33,8 @@ public final class AtlasCapture implements ClientModInitializer {
     int warm=Integer.getInteger("atlas.warm",15);
     long lastMove;
     final long owner=Long.getLong("atlas.owner",0L);
+    final int side=Integer.getInteger("atlas.side",0);
+    int sizeChanges;
     public void onInitializeClient(){
         LevelRenderEvents.END_MAIN.register(ctx->{
             if(!needDepth||IrisApi.getInstance().isRenderingShadowPass())return;
@@ -83,6 +85,22 @@ public final class AtlasCapture implements ClientModInitializer {
             throw new IOException("Unexpected capture directory");
         if(failure!=null)throw new IOException(failure);
         if(Files.exists(root.resolve("stop"))){close(mc);return;}
+        // Windows can constrain a newly created window to the remote desktop.
+        // Set the off-screen framebuffer and let the renderer reconfigure it.
+        // Never change the desktop mode, crop a finished image or stretch depth.
+        if(owner>0&&side!=0){
+            if(side<512||side>1600)throw new IOException("Invalid capture size");
+            var window=mc.getWindow();
+            if(window.getWidth()!=side||window.getHeight()!=side){
+                if(waiting||++sizeChanges>5)throw new IOException("Capture surface changed during survey");
+                log("RESIZE "+window.getWidth()+"x"+window.getHeight()+" to "+side+"x"+side);
+                window.setWidth(side);
+                window.setHeight(side);
+                mc.framebufferSizeChanged();
+                settle=stable=0;
+                return;
+            }
+        }
         var gui=mc.gui.screen();
         String at=gui==null?"none":gui.getClass().getSimpleName();
         if(!at.equals(screen)){log(at);screen=at;}
@@ -169,7 +187,8 @@ public final class AtlasCapture implements ClientModInitializer {
         if(Math.abs(delta)>.01||Math.abs(camera.xRot()-Float.parseFloat(current[5]))>.01||
            Math.abs(camera.getFov()-Integer.parseInt(current[6]))>.02){stable=0;return;}
         var rt=mc.gameRenderer.mainRenderTarget();
-        if(owner>0&&rt.width!=rt.height)throw new IOException("Non-square capture surface");
+        if(owner>0&&(rt.width!=rt.height||side>0&&rt.width!=side))
+            throw new IOException("Unexpected capture surface "+rt.width+"x"+rt.height+" (requested "+side+")");
         String meta=String.format(Locale.ROOT,"%s %.8f %.8f %.8f %.5f %.5f %.5f %d %d",
             shot,eye.x(),eye.y(),eye.z(),camera.yRot(),camera.xRot(),camera.getFov(),rt.width,rt.height);
         log("SHOT "+n+" "+meta+" chunks="+count+" ticks="+settle+" ms="+(System.currentTimeMillis()-lastMove));

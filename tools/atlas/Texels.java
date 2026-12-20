@@ -9,7 +9,8 @@ final class Texels {
     static final Map<String,Integer> ids=new LinkedHashMap<>();
     static int id(String name){
         return ids.computeIfAbsent(name,key->{
-            if(names.size()>=1024)throw new IllegalArgumentException("Too many block textures");
+            // The upper half of the sheet holds Vanilla vegetation variants.
+            if(names.size()>=512)throw new IllegalArgumentException("Too many block textures");
             names.add(key);
             return names.size()-1;
         });
@@ -157,7 +158,7 @@ final class Texels {
             lime_wool : lime_wool lime_carpet
             lodestone_side lodestone_top : lodestone
             loom_side loom_top loom_bottom : loom
-            mangrove_planks : mangrove_button mangrove_slab mangrove_stairs
+            mangrove_planks : mangrove_planks mangrove_button mangrove_fence mangrove_fence_gate mangrove_slab mangrove_stairs
             mangrove_sign : mangrove_wall_sign
             melon_side melon_top : melon
             moss_block : moss_block moss_carpet
@@ -261,6 +262,9 @@ final class Texels {
             String[] sides=line.split(" : ");
             define(sides[0].split(" "),sides[1].split(" "));
         }
+        // Append only. Published meshes use the existing numeric slots.
+        define(new String[]{"mangrove_shelf"},"mangrove_shelf");
+        id("grass_block_side_overlay");
     }
     // Resolve orientation once per distinct block state. Face winding is
     // +Y -Y +Z -Z +X -X. High bits encode UV rotation, cutouts and tints.

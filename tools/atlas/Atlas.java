@@ -262,7 +262,7 @@ public final class Atlas {
             list.append("]");
         }
         Blob pack=write(base.toByteArray(),".pack",0);
-        String patternsJSON=patterns==null?"":"\"patterns\":\""+patterns.file+"\",\"samples\":"+patterns.count+",\"slots\":"+Texels.names.size()+",";
+        String patternsJSON=patterns==null?"":"\"patterns\":\""+patterns.file+"\",\"samples\":"+patterns.count+",\"slots\":"+Texels.names.size()+",\"plains\":true,";
         String data=patternsJSON+"\"vanilla\":\""+vanilla.file+"\",\"snapshots\":["+snapshots+"],\"pages\":{"+pages+"},\"unlit\":["+missing+"],\"origin\":["+Region.X+","+Region.Y+","+Region.Z+"],\"size\":["+WIDTH+","+DEPTH+
                 "],\"texture\":\""+raster.file+"\",\"light\":\""+light.file+"\",\"base\":\""+pack.file+"\",\"tiles\":[\n"+list+"\n]";
         String version=hash(data.getBytes(UTF_8)).substring(0,20);

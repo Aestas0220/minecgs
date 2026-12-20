@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './atlas/gpu.js?v=9'
+import {Renderer,manifest,liveRoot} from './atlas/gpu.js?v=10'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 
@@ -23,6 +23,8 @@ export async function live(progress,adapter){
     playing=false
     cancelAnimationFrame(scheduled)
     clearTimeout(windTimer)
+    clearInterval(syncTimer)
+    document.removeEventListener('visibilitychange',sync)
     observer.disconnect()
     document.removeEventListener('visibilitychange',invalidate)
     document.removeEventListener('close',invalidate,true)
@@ -69,7 +71,7 @@ export async function live(progress,adapter){
       windTimer=setTimeout(invalidate,160)
     }
   }
-  let timeout,index,percent=0
+  let timeout,index,syncTimer,syncing=false,percent=0
   const advance=n=>{
     if(failed)return
     percent+=n
@@ -128,9 +130,29 @@ export async function live(progress,adapter){
     throw e
   }finally{clearTimeout(timeout)}
   ready=true
+  // Never block entry on the map host. The film keeps the complete gate
+  // from the last edition until both gate cells have their new lighting.
+  async function sync(){
+    if(!liveRoot||failed||syncing||!playing||!visible||document.hidden||renderer.partial)return
+    syncing=true
+    try{
+      const next=await manifest(renderer.version,liveRoot)
+      if(!next||failed||!playing||!visible||document.hidden)return
+      if(next.unlit?.some(id=>id===170||id===171))return
+      await renderer.refresh(next)
+    }catch(e){console.warn('Atlas keeping previous tour',e)}
+    finally{syncing=false}
+  }
   async function expand(tries=0){
-    if(failed||!renderer.partial)return
-    try{await renderer.refresh(index)}
+    if(failed)return
+    try{
+      if(renderer.partial)await renderer.refresh(index)
+      if(liveRoot&&!failed){
+        document.addEventListener('visibilitychange',sync)
+        syncTimer=setInterval(sync,15000)
+        sync()
+      }
+    }
     catch(e){
       console.warn('Atlas background load',e)
       if(!failed&&tries<3)setTimeout(()=>expand(tries+1),5000*(tries+1))

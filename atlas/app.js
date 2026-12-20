@@ -1,4 +1,4 @@
-import {Renderer,manifest} from './gpu.js?v=9';
+import {Renderer,manifest,liveRoot} from './gpu.js?v=10';
 import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);
@@ -242,16 +242,13 @@ new ResizeObserver(()=>{if(ready&&currentPreset&&!test&&!pointer.size&& !anim)vi
 new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible){invalidate();check();}}).observe(canvas);
 // Pages always ships the latest viewer. Live bakes replace only the data,
 // after the full candidate passes validation. This works outside the iframe too.
-const liveRoot=location.origin==='https://minecgs.com'?'https://map.minecgs.com/atlas/data/':undefined;
 async function check(){
   if((snapshot&&!liveRoot)||!visible||document.hidden||!ready||stopped||test||refreshing)return;
   refreshing=true;
   try{
     const next=await manifest(renderer.version,liveRoot);
-    if(next){
-      await renderer.refresh(next);
-      if(snapshot){snapshot='';language();}
-    }
+    if(next)await renderer.refresh(next);
+    if(snapshot){snapshot='';language();}
   }
   catch(err){console.warn('Keeping previous map',err);}
   finally{refreshing=false;}
@@ -267,7 +264,7 @@ async function main(){
   send('map-ready');
   if(!test&&(!snapshot||liveRoot)){
     if(snapshot)check();
-    setInterval(check,30000);
+    setInterval(check,15000);
   }
   if(test){
     const {attach}=await import('./bench.js');

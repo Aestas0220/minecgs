@@ -3,6 +3,7 @@ import {frame, visibility, clamp} from './camera.js?v=6';
 import {materials,blockSheet} from './materials.js';
 
 const dataRoot=new URL('./data/',import.meta.url);
+export const liveRoot=location.origin==='https://minecgs.com'?'https://map.minecgs.com/atlas/data/':undefined;
 const urlFor=(file,root=dataRoot)=>new URL(file,root).href;
 const bytesPerQuad=16;
 const validName=(s,ext)=>typeof s==='string'&&s.endsWith('.'+ext)&&/^[0-9a-f]{24}\.[a-z]+$/.test(s);
@@ -23,10 +24,7 @@ export async function manifest(current,root=dataRoot) {
       revision=(await check.text()).trim();
       if(!/^[0-9a-f]{20}$/.test(revision))throw Error('Invalid atlas revision');
       if(revision===current)return null;
-    }else if(check.status===404&&root!==dataRoot){
-      // This host has not published a live bake yet. Do not fetch a second 404.
-      return null;
-    }else if(check.status!==404)throw Error('Atlas revision '+check.status);
+    }else if(check.status!==404||root!==dataRoot)throw Error('Atlas revision '+check.status);
   }
   const res=await indexFile('atlas.json',revision,root);
   if(!res.ok)throw Error('Atlas manifest '+res.status);
@@ -46,6 +44,8 @@ export async function manifest(current,root=dataRoot) {
        [t[5],t[8],t[11]].some(n=>!Number.isInteger(n)||n<1||n>64000000)||
        [t[6],t[9],t[12]].some(n=>!Number.isInteger(n)||n<0||n>4000000)) ||
        m.tiles.reduce((sum,t)=>sum+t[6],0)>8000000) throw Error('Incompatible atlas');
+  if(m.unlit&&(!Array.isArray(m.unlit)||m.unlit.some(id=>!Number.isInteger(id)||id<0||id>=240)))
+    throw Error('Invalid Atlas lighting status');
   if(m.vanilla&&!validName(m.vanilla,'png'))throw Error('Invalid Vanilla surface');
   if(m.opening){
     const {base,texture,ids}=m.opening;
@@ -58,6 +58,7 @@ export async function manifest(current,root=dataRoot) {
 class Pool {
   constructor(count){
     this.pending=new Map();
+    this.bundled=new Set();
     this.workers=Array.from({length:count},()=>{
       const w=new Worker(new URL('./decode.js?v=9',import.meta.url),{type:'module'});
       w.onmessage=({data:{id,error,buffer}})=>{
@@ -74,13 +75,18 @@ class Pool {
     });
     this.serial=0;
   }
+  // Hash-identical tiles are already available from the static site,
+  // even after the live server has published a newer revision.
+  url(file,root){
+    return urlFor(file,this.bundled.has(file)?dataRoot:root);
+  }
   request(file,count,parts,order,root=this.root){
     const id=this.serial++;
     const worker=this.workers[id%this.workers.length];
     if(worker.failed)return Promise.reject(Error("Atlas worker unavailable"));
     return new Promise((resolve,reject)=>{
       this.pending.set(id,{resolve,reject,worker});
-      worker.postMessage({id,url:urlFor(file,root),count,parts,order});
+      worker.postMessage({id,url:this.url(file,root),count,parts,order});
     });
   }
 }
@@ -141,7 +147,7 @@ export class Renderer {
     context.configure({device,format,alphaMode:'opaque'});
     this.context=context;
     const [code,response]=await Promise.all([
-      fetch(new URL('./terrain.wgsl?v=9',import.meta.url)).then(r=>r.text()),
+      fetch(new URL('./terrain.wgsl?v=10',import.meta.url)).then(r=>r.text()),
       fetch(new URL('./seus-sky.webp',import.meta.url))
     ]);
     const shader=device.createShaderModule({code});
@@ -180,7 +186,7 @@ export class Renderer {
       fragment:{module,entryPoint:'frag',targets:[{format:'rgba8unorm'}]}});
   }
   async texture(file,root=this.pool.root){
-    const response=await fetch(urlFor(file,root),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
+    const response=await fetch(this.pool.url(file,root),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
     if(!response.ok)throw Error('Texture '+response.status);
     const blob=await response.blob();
     const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
@@ -341,10 +347,10 @@ export class Renderer {
   }
   loadSun() {
     if(this.sunReady||this.loadingSun||performance.now()<this.retrySunAt)return;
-    const v=this.version;
+    const v=this.sunFile;
     this.loadingSun=v;
     this.sun(this.sunFile).then(tex=>{
-      if(this.version!==v){tex.destroy();return;}
+      if(this.sunFile!==v){tex.destroy();return;}
       this.bindings=this.bind(this.surface,tex);
       if(this.vanilla)this.vanillaBindings=this.bind(this.vanilla,tex);
       this.shadow.destroy();this.shadow=tex;this.sunReady=true;
@@ -365,23 +371,51 @@ export class Renderer {
     const tiles=m.tiles.map(([x,z,w,d,h,bytes,n,mid,mb,mn,high,hb,hn],id)=>{
       if(ids&&!ids.has(id))n=0;
       else parts.push([bytes,n]);
-      const tile={x,z,w,d,h,cx:x+w/2,cz:z+d/2,radius:Math.hypot(w,d,h+8)*.5,
-        offset,n,mid,mb,mn,high,hb,hn,lod:0,page:m.pages?.[id]};
+      const tile={id,x,z,w,d,h,cx:x+w/2,cz:z+d/2,radius:Math.hypot(w,d,h+8)*.5,
+        offset,n,mid,mb,mn,high,hb,hn,lod:this.tiles?.[id].lod||0,page:m.pages?.[id]};
       offset+=n;return tile;
     });
     // The first wide shot already has baked lighting. Avoid downloading the
     // additional occlusion texture until at least one closer LOD is in view.
-    const needSun=this.sunReady||this.loadingSun;
     const source=opening||m;
-    const [geometry,surface,sun]=await Promise.allSettled([
-      this.pool.request(source.base,offset,parts,null,m.root).then(data=>{report(22);return data;}),
-      this.texture(source.texture,m.root).then(tex=>{report(24);return tex;}),
-      expanding?null:needSun?this.sun(m.light,m.root):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING})]);
-    if(geometry.status!=='fulfilled'||surface.status!=='fulfilled'||sun.status!=='fulfilled'){
-      surface.value?.destroy();sun.value?.destroy();throw geometry.reason||surface.reason||sun.reason;
+    const changeSun=this.sunFile!==m.light;
+    const needSun=this.sunReady||this.loadingSun;
+    const changeVanilla=this.vanillaFile!==m.vanilla;
+    const changeSheet=this.sheetFile!==m.patterns;
+    // Stage changed visible geometry before retiring the current frame.
+    // Keep the rest demand-loaded. One camera can see dozens of tiles.
+    const near=[];
+    if(this.version&&!expanding)for(const {tile,lod} of this.drawList){
+      if(!lod)continue;
+      const next=tiles[tile.id],fine=lod===2;
+      const key=fine?next.high:next.mid;
+      if(this.cache.has(key))continue;
+      near.push(this.pool.request(key,fine?next.hn:next.mn,null,null,m.root)
+        .then(data=>({key,fine,data})));
+      if(near.length===6)break;
     }
-    const tex=surface.value,base=this.buffer(geometry.value);
-    if(this.sheetFile!==m.patterns){
+    const results=await Promise.allSettled([
+      this.baseFile===source.base?null:this.pool.request(source.base,offset,parts,null,m.root).then(data=>{report(22);return data;}),
+      this.textureFile===source.texture?null:this.texture(source.texture,m.root).then(tex=>{report(24);return tex;}),
+      !changeSun?null:needSun?this.sun(m.light,m.root):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}),
+      changeVanilla&&this.vanilla&&m.vanilla?this.texture(m.vanilla,m.root):null,
+      changeSheet&&this.sheet&&m.patterns?this.pool.request(m.patterns,512*512*4,null,null,m.root):null,
+      ...near]);
+    const [geometry,surface,sun,vanilla,patterns,...meshes]=results;
+    const failure=results.find(r=>r.status==='rejected');
+    if(failure){
+      surface.value?.destroy();sun.value?.destroy();vanilla.value?.destroy();
+      throw failure.reason;
+    }
+    const tex=surface.value||this.surface;
+    const base=geometry.value?this.buffer(geometry.value):this.base;
+    for(const {value:{key,fine,data}} of meshes){
+      if(this.cache.has(key))continue;
+      const item=this.mesh(data,fine);
+      this.cacheBytes+=item.bytes;
+      this.cache.set(key,{...item,key,last:this.frameID});
+    }
+    if(changeSheet){
       this.sheet?.destroy();
       this.sheet=null;this.loadingSheet=null;this.retrySheetAt=0;
       this.sheetFile=m.patterns;
@@ -389,17 +423,28 @@ export class Renderer {
     }
     // The near tiles, material sheet and shadow map remain live while the full
     // campus streams in. Swap only the distant geometry and colour texture.
-    const bindings=this.bind(tex,expanding?this.shadow:sun.value);
-    this.vanilla?.destroy();
-    this.vanilla=null;this.vanillaBindings=null;this.vanillaFile=m.vanilla;this.retryVanillaAt=0;
-    if(this.loadingVanilla!==m.vanilla)this.loadingVanilla=null;
-    this.surface?.destroy();this.base?.destroy();
-    if(!expanding){
+    if(changeVanilla){
+      this.vanilla?.destroy();
+      this.vanilla=vanilla.value;this.vanillaFile=m.vanilla;this.retryVanillaAt=0;
+      this.loadingVanilla=null;
+    }
+    if(tex!==this.surface)this.surface?.destroy();
+    if(base!==this.base)this.base?.destroy();
+    if(changeSun){
       this.shadow?.destroy();
       Object.assign(this,{shadow:sun.value,sunReady:!!needSun,loadingSun:null,sunFile:m.light,retrySunAt:0});
     }
-    Object.assign(this,{surface:tex,base,bindings,tiles,version:m.version,format:m.format,partial:!!opening});
+    Object.assign(this,{surface:tex,base,tiles,version:m.version,format:m.format,partial:!!opening,
+      baseFile:source.base,textureFile:source.texture});
+    this.bindings=this.bind(tex,this.shadow);
+    this.vanillaBindings=this.vanilla?this.bind(this.vanilla,this.shadow):null;
+    if(patterns.value)this.installSheet(patterns.value);
     this.pool.root=m.root;
+    if(m.root===dataRoot&&m.edition){
+      this.pool.bundled=new Set([m.base,m.texture,m.vanilla,m.patterns,m.light,...Object.values(m.pages||{}),
+        ...tiles.flatMap(t=>[t.mid,t.high])]);
+    }
+    this.plains=m.plains===true&&m.slots<=512;
     this.highMeshes=new Set(tiles.map(t=>t.high));
     this.failures.clear();
     this.canvas.dataset.version=m.version;
@@ -526,7 +571,7 @@ export class Renderer {
     const d=this.device;
     const constants=new Float32Array(28);
     constants.set(f.matrix);constants.set(f.eye,16);
-    constants[19]=Number(!!this.sheet);
+    constants[19]=this.sheet?(this.plains?2:1):0;
     constants.set([Number(this.sunlit),f.sx,f.sy,this.format],20);
     // Interpolate once per frame, including the sky and fog in the same exposure.
     const phase=this.skyTime||0;

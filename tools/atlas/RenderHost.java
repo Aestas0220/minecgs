@@ -173,7 +173,7 @@ final class RenderHost {
             "-XX:ReservedCodeCacheSize=128m","-XX:TieredStopAtLevel=1","-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=20",
             "-Dfile.encoding=UTF-8","--sun-misc-unsafe-memory-access=allow","--enable-native-access=ALL-UNNAMED",
             "-Datlas.stage="+job.client,"-Datlas.output="+job.frames,"-Datlas.owner="+ProcessHandle.current().pid(),
-            "-Datlas.ticks=8350","-Datlas.warm=28","-Datlas.depth=true","-cp",cp.toString(),
+            "-Datlas.ticks=8350","-Datlas.warm=28","-Datlas.depth=true","-Datlas.side="+size,"-cp",cp.toString(),
             "net.fabricmc.loader.impl.launch.knot.KnotClient","--username",name,"--uuid",uuid.toString(),
             "--version","26.2","--gameDir",job.client.toString(),"--assetsDir",runtime.resolve("assets").toString(),
             "--assetIndex","32","--accessToken","0","--width",Integer.toString(size),"--height",Integer.toString(size));
@@ -191,6 +191,7 @@ final class RenderHost {
         var shader=new java.util.concurrent.atomic.AtomicBoolean();
         var gpu=new java.util.concurrent.atomic.AtomicBoolean();
         var clock=new java.util.concurrent.atomic.AtomicBoolean();
+        var failure=new java.util.concurrent.atomic.AtomicReference<String>();
         var progress=new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
         Process p=pb.start();
         try{
@@ -208,6 +209,8 @@ final class RenderHost {
                             status(home,"OpenGL "+device);
                         }
                         if(line.contains("ATLAS_IRIS SHADERS true"))clock.set(true);
+                        int reason=line.indexOf("ATLAS_IRIS FAIL ");
+                        if(reason>=0)failure.set(line.substring(reason+16,Math.min(line.length(),reason+236)));
                         if(line.contains("ATLAS_IRIS SHOT ")){
                             int count=lines.incrementAndGet();
                             progress.set(System.nanoTime());
@@ -228,6 +231,7 @@ final class RenderHost {
                     throw new IOException("Render timeout, check Windows graphics session and last-client.log");
             }
             logs.join(5000);
+            if(failure.get()!=null)throw new IOException("SEUS camera: "+failure.get());
             if(p.exitValue()!=0||lines.get()!=sequence.size()||!gpu.get()||!clock.get()||!done.get()||!shader.get())
                 throw new IOException("SEUS camera failed, check atlas-render/last-client.log and desktop GPU");
         }finally{

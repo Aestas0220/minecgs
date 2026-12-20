@@ -10,7 +10,10 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     final Thread thread;
     final Map<Integer,String> sent=new HashMap<>();
     final Map<Integer,Long> sentAt=new HashMap<>();
-    int cursor;
+    // The front gate is the first camera of the web tour. Start here on a
+    // cold install, then serve newly changed tiles ahead of the old backlog.
+    int cursor=11*Atlas.NX+5;
+    final Map<Integer,String> changed=new LinkedHashMap<>();
     String idleVersion;
     volatile Snapshot latest;
     volatile boolean closing;
@@ -31,7 +34,10 @@ final class ShaderQueue implements Runnable,AutoCloseable {
         for(int i=0;i<tiles.length;i++){
             var t=tiles[i];
             all[i]=new Survey.Area(i,Region.X+t.x(),Region.Z+t.z(),t.w(),t.d(),t.h(),t.state());
-            if(t.measured()==null||t.page()==null&&Survey.detail(i))pending.add(i);
+            if(t.measured()==null||t.page()==null&&Survey.detail(i)){
+                pending.add(i);
+                if(latest!=null&&!latest.tiles[i].key().equals(t.state()))changed.put(i,t.state());
+            }else changed.remove(i);
         }
         latest=new Snapshot(all,world.chunks.clone(),Map.copyOf(input.regions()),pending,version);
         notifyAll();
@@ -52,13 +58,16 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     static String ids(List<Survey.Selection> batch){
         return batch.stream().map(t->Integer.toString(t.area().id())).toList().toString();
     }
-    List<Survey.Selection> select(Snapshot s)throws IOException{
+    synchronized List<Survey.Selection> select(Snapshot s)throws IOException{
         var plan=new Survey(s.tiles);
         var batch=new ArrayList<Survey.Selection>();
         // Advance past a failed tile so one unresolved camera does not
         // block other buildings. Each revision still has only one producer.
-        for(int offset=0;offset<s.tiles.length;offset++){
-            int id=(cursor+offset)%s.tiles.length;
+        var order=new LinkedHashSet<Integer>();
+        for(var entry:changed.entrySet())
+            if(entry.getValue().equals(s.tiles[entry.getKey()].key()))order.add(entry.getKey());
+        for(int offset=0;offset<s.tiles.length;offset++)order.add((cursor+offset)%s.tiles.length);
+        for(int id:order){
             if(!s.pending.contains(id))continue;
             var tile=s.tiles[id];
             if(tile.key().equals(sent.get(id))&&Atlas.elapsed(sentAt.get(id))<180)continue;
@@ -69,6 +78,7 @@ final class ShaderQueue implements Runnable,AutoCloseable {
                 if(Math.abs(tile.x()-a.x())+Math.abs(tile.z()-a.z())>Atlas.TILE)continue;
             }
             batch.add(plan.select(tile));
+            changed.remove(id);
             if(batch.size()==2)break;
         }
         return batch;

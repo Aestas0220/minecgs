@@ -190,23 +190,29 @@ final class Region {
     }
     void load(byte[] data,int rx,int rz) throws IOException {
         if(data.length<8192)throw new IOException("Region header missing");
-        if(data.length%4096!=0)throw new IOException("Incomplete region sector");
+        // The game can leave the last sector unpadded while a region is
+        // open. Validate the actual chunk records, not unused trailing bytes.
+        // Reject an incomplete record even outside the displayed rectangle.
         boolean populated=false;
         for(int i=0;i<4096;i+=4)if(data[i+3]!=0){populated=true;break;}
         if(!populated)throw new IOException("Empty region header");
         for(int j=0;j<32;j++) for(int i=0;i<32;i++){
             int cx=rx*32+i,cz=rz*32+j,u=cx-(X>>4),v=cz-(Z>>4);
-            if(u<0||v<0||u>=CX||v>=CZ)continue;
+            boolean inside=u>=0&&v>=0&&u<CX&&v<CZ;
             int k=(j*32+i)*4;
-            int offset=((data[k]&255)<<16|(data[k+1]&255)<<8|(data[k+2]&255))*4096;
+            int sector=(data[k]&255)<<16|(data[k+1]&255)<<8|(data[k+2]&255);
+            if(sector>(data.length-5)/4096)throw new IOException("Sector outside file");
+            int offset=sector*4096;
             if(offset==0){
                 if(data[k+3]!=0)throw new IOException("Missing region sector");
-                chunks[v*CX+u]=null;continue;
+                if(inside)chunks[v*CX+u]=null;
+                continue;
             }
             if(offset<8192||offset>data.length-5)throw new IOException("Sector outside file");
             int size=java.nio.ByteBuffer.wrap(data,offset,4).getInt();
             if(size<2||size>(data[k+3]&255)*4096-4||size>data.length-offset-4)
                 throw new IOException("Invalid sector size");
+            if(!inside)continue;
             InputStream raw=new ByteArrayInputStream(data,offset+5,size-1);
             try(InputStream decoded=switch(data[offset+4]){
                 case 1->new GZIPInputStream(raw);

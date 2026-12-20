@@ -95,6 +95,8 @@ def export(source, date):
     check((source / 'revision.txt').read_text().strip() == source_index['version'], 'Not published')
     keys = 'format version patterns samples slots pages unlit origin size texture light base tiles'.split()
     index = {k: source_index[k] for k in keys}
+    if source_index.get('plains') is True:
+        index['plains'] = True
     if 'vanilla' in source_index:
         index['vanilla'] = source_index['vanilla']
     index['edition'] = date
