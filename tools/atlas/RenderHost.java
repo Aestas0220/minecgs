@@ -133,7 +133,7 @@ final class RenderHost {
             }
         }
     }
-    void prepare(Session job,Map<Path,Atlas.Stamp> regions,List<Survey.Eye> views)throws IOException{
+    void prepare(Session job,Atlas.RegionRead regions,List<Survey.Eye> views)throws IOException{
         if(views.isEmpty()||views.size()>128)throw new IOException("Survey size out of bounds");
         if(Files.getFileStore(job.dir).getUsableSpace()<768L*1024*1024+views.size()*17L*1024*1024)
             throw new IOException("Need free space for a private survey");
@@ -152,15 +152,13 @@ final class RenderHost {
         Files.createFile(job.client.resolve("capture-only"));
         Path copy=job.world.resolve("dimensions/minecraft/overworld/region");
         Files.createDirectories(copy);
-        // The renderer is never given the path to the live world.
-        for(var entry:regions.entrySet()){
+        // Use the very same private bytes that passed the camera key checks.
+        // No second live read while the server writes the next save.
+        if(!regions.bytes().keySet().equals(regions.stamps().keySet()))throw new IOException("Missing camera region");
+        for(var entry:regions.bytes().entrySet()){
             Atlas.checkpoint();
-            var file=entry.getKey();
-            if(!Atlas.stamp(file).equals(entry.getValue()))throw new ShaderQueue.SourceChanged("Saved world changed before capture");
-            Files.copy(file,copy.resolve(file.getFileName()));
+            Files.write(copy.resolve(entry.getKey().getFileName()),entry.getValue(),StandardOpenOption.CREATE_NEW);
         }
-        for(var e:regions.entrySet())if(!e.getValue().equals(Atlas.stamp(e.getKey())))
-            throw new ShaderQueue.SourceChanged("Save changed during private copy");
     }
     List<String> command(Session job,Capacity budget){
         int size=budget.size;

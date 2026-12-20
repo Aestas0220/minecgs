@@ -69,6 +69,49 @@ public final class Atlas {
         }
         return m;
     }
+    // Reading and decompressing a whole campus can take longer than the
+    // interval between saves. Freeze the compressed bytes first. Re-read
+    // just the files that changed, always checking the entire set together.
+    record RegionRead(Map<Path,Stamp> stamps,Map<Path,byte[]> bytes){
+        void decode(Region into,Map<Path,Stamp> prior)throws IOException{
+            for(var entry:bytes.entrySet()){
+                checkpoint();
+                Path f=entry.getKey();
+                if(stamps.get(f).equals(prior.get(f)))continue;
+                String[] split=f.getFileName().toString().split("\\.");
+                into.load(entry.getValue(),Integer.parseInt(split[1]),Integer.parseInt(split[2]));
+            }
+        }
+    }
+    static RegionRead freeze(Map<Path,Stamp> expected, Map<Path,Stamp> prior,boolean busy)throws IOException{
+        var frozen=new LinkedHashMap<Path,Stamp>();
+        var bytes=new LinkedHashMap<Path,byte[]>();
+        long start=System.nanoTime();
+        for(int attempt=0;attempt<24;attempt++){
+            for(Path f:expected.keySet()){
+                checkpoint();
+                Stamp now=stamp(f);
+                if(!busy&&!now.equals(expected.get(f)))throw new IOException("Changed while reading "+f.getFileName());
+                if(now.equals(frozen.get(f)))continue;
+                if(now.equals(prior.get(f)))bytes.remove(f);
+                else{
+                    byte[] raw=Files.readAllBytes(f);
+                    if(raw.length!=now.size()||!stamp(f).equals(now)){
+                        frozen.remove(f);bytes.remove(f);
+                        if(!busy)throw new IOException("Changed while reading "+f.getFileName());
+                        continue;
+                    }
+                    bytes.put(f,raw);
+                }
+                frozen.put(f,now);
+            }
+            boolean ready=frozen.size()==expected.size();
+            for(var item:frozen.entrySet())if(!item.getValue().equals(stamp(item.getKey())))ready=false;
+            if(ready)return new RegionRead(Map.copyOf(frozen),bytes);
+            if(!busy||elapsed(start)>2)break;
+        }
+        throw new IOException("Region changed during snapshot");
+    }
     Input snapshot() throws IOException{
         Map<Path,Stamp> m=regionStamps(),t=new HashMap<>();
         if(tiles!=null){
@@ -174,20 +217,14 @@ public final class Atlas {
         // Stage independently so a partial read cannot poison the next comparison.
         Region staging=new Region();
         System.arraycopy(world.chunks,0,staging.chunks,0,world.chunks.length);
-        int files=0;
-        for(var e:input.regions.entrySet()){
-            checkpoint();
-            Path f=e.getKey();
-            if(!first&&e.getValue().equals(committed.regions.get(f)))continue;
-            String[] split=f.getFileName().toString().split("\\.");
-            byte[] raw=Files.readAllBytes(f);
-            if(!stamp(f).equals(e.getValue()))throw new IOException("Changed while reading "+f.getFileName());
-            staging.load(raw,Integer.parseInt(split[1]),Integer.parseInt(split[2]));
-            files++;
+        Map<Path,Stamp> prior=first?Map.of():committed.regions;
+        int files;
+        {
+            RegionRead read=freeze(input.regions,prior,busy);
+            input=new Input(read.stamps,input.tiles,input.photos,input.textures);
+            files=read.bytes.size();
+            read.decode(staging,prior);
         }
-        // Even on a busy server, require a consistent read across all 25 region files.
-        // After this checkpoint the staged world is independent of the writer.
-        if(!regionStamps().equals(input.regions))throw new IOException("Region changed during snapshot");
         int changed=0;
         for(int i=0;i<world.chunks.length;i++)if(!equal(world.chunks[i],staging.chunks[i])){
             mark(dirty,i%Region.CX,i/Region.CX);changed++;

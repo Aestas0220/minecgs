@@ -14,6 +14,13 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     // cold install, then serve newly changed tiles ahead of the old backlog.
     int cursor=11*Atlas.NX+5;
     final Map<Integer,String> changed=new LinkedHashMap<>();
+    // A whole camera run takes several minutes. In continuously loaded
+    // chunks even a vine growing during that time invalidates its result.
+    // Debounce only repeated edits to the same pending key's area. The
+    // CPU preview and the first edit of a finished tile remain immediate.
+    static final long SETTLE=TimeUnit.MINUTES.toNanos(4);
+    final Map<Integer,Long> editedAt=new HashMap<>();
+    final Set<Integer> settling=new HashSet<>();
     String idleVersion;
     volatile Snapshot latest;
     volatile boolean closing;
@@ -31,16 +38,35 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     synchronized void submit(Atlas.Tile[] tiles,Region world,Atlas.Input input,String version){
         var all=new Survey.Area[tiles.length];
         var pending=new LinkedHashSet<Integer>();
+        long now=System.nanoTime();
         for(int i=0;i<tiles.length;i++){
             var t=tiles[i];
             all[i]=new Survey.Area(i,Region.X+t.x(),Region.Z+t.z(),t.w(),t.d(),t.h(),t.state());
             if(t.measured()==null||t.page()==null&&Survey.detail(i)){
                 pending.add(i);
-                if(latest!=null&&!latest.tiles[i].key().equals(t.state()))changed.put(i,t.state());
-            }else changed.remove(i);
+                if(latest!=null&&!latest.tiles[i].key().equals(t.state())){
+                    Long prior=editedAt.put(i,now);
+                    if(prior!=null&&now-prior<SETTLE)settling.add(i);
+                    else settling.remove(i);
+                    changed.remove(i);
+                    changed.put(i,t.state());
+                }
+            }else{
+                changed.remove(i);
+                editedAt.remove(i);
+                settling.remove(i);
+            }
         }
         latest=new Snapshot(all,world.chunks.clone(),Map.copyOf(input.regions()),pending,version);
         notifyAll();
+    }
+    // next() and select() must agree, especially when only busy tiles
+    // remain. Sleep until a new submission or a timed retry in that case.
+    private boolean eligible(Snapshot s,int id){
+        var t=s.tiles[id];
+        return s.pending.contains(id)&&current(t)
+            &&(!settling.contains(id)||System.nanoTime()-editedAt.get(id)>=SETTLE)
+            &&(!t.key().equals(sent.get(id))||Atlas.elapsed(sentAt.get(id))>=180);
     }
     synchronized Snapshot next()throws InterruptedException{
         while(!closing){
@@ -48,8 +74,7 @@ final class ShaderQueue implements Runnable,AutoCloseable {
             if(s!=null){
                 sent.keySet().removeIf(i->!s.pending.contains(i));
                 if(s.pending.isEmpty()&&!s.version.equals(idleVersion))return s;
-                for(int i:s.pending)if(!sent.getOrDefault(i,"").equals(s.tiles[i].key())||
-                    Atlas.elapsed(sentAt.getOrDefault(i,0L))>180)return s;
+                for(int i:s.pending)if(eligible(s,i))return s;
             }
             wait(30000);
         }
@@ -66,21 +91,27 @@ final class ShaderQueue implements Runnable,AutoCloseable {
         var order=new LinkedHashSet<Integer>();
         for(var entry:changed.entrySet())
             if(entry.getValue().equals(s.tiles[entry.getKey()].key()))order.add(entry.getKey());
+        // Restore the campus and tour cameras before the outskirts.
+        for(int offset=0;offset<s.tiles.length;offset++){
+            int id=(cursor+offset)%s.tiles.length;
+            if(Survey.detail(id))order.add(id);
+        }
         for(int offset=0;offset<s.tiles.length;offset++)order.add((cursor+offset)%s.tiles.length);
         for(int id:order){
-            if(!s.pending.contains(id))continue;
+            if(!eligible(s,id))continue;
             var tile=s.tiles[id];
-            if(tile.key().equals(sent.get(id))&&Atlas.elapsed(sentAt.get(id))<180)continue;
             // Single GPU process, one or two neighbouring tiles. A full
             // update remains bounded even if all 240 tiles are dirty.
             if(!batch.isEmpty()){
                 var a=batch.get(0).area();
                 if(Math.abs(tile.x()-a.x())+Math.abs(tile.z()-a.z())>Atlas.TILE)continue;
             }
-            batch.add(plan.select(tile));
-            changed.remove(id);
+            var selection=plan.select(tile);
+            if(!batch.isEmpty()&&Survey.sequence(List.of(batch.get(0),selection)).size()>128)continue;
+            batch.add(selection);
             if(batch.size()==2)break;
         }
+        for(var target:batch)changed.remove(target.area().id());
         return batch;
     }
     boolean current(Survey.Area t){
@@ -93,30 +124,24 @@ final class ShaderQueue implements Runnable,AutoCloseable {
     // A save in any of the 25 files can change an incoming shadow. Only
     // decode changed files, then compare the selected areas' complete keys.
     // Accept timestamp-only saves and edits unrelated to this batch.
-    static Map<Path,Atlas.Stamp> verified(Snapshot s,List<Survey.Area> areas)throws IOException{
-        Region check=null;
-        var stamps=new HashMap<Path,Atlas.Stamp>();
-        for(var item:s.files.entrySet()){
-            Path file=item.getKey();
-            var stamp=Atlas.stamp(file);
-            stamps.put(file,stamp);
-            if(stamp.equals(item.getValue()))continue;
-            if(check==null){
-                check=new Region();
-                System.arraycopy(s.chunks,0,check.chunks,0,s.chunks.length);
-            }
-            String[] parts=file.getFileName().toString().split("\\.");
-            check.load(Files.readAllBytes(file),Integer.parseInt(parts[1]),Integer.parseInt(parts[2]));
-        }
-        if(check!=null){
+    static Atlas.RegionRead read(Snapshot s,List<Survey.Area> areas,boolean copyAll)throws IOException{
+        Atlas.RegionRead read;
+        try{read=Atlas.freeze(s.files,copyAll?Map.of():s.files,true);}
+        catch(InterruptedIOException stop){throw stop;}
+        catch(IOException e){throw new SourceChanged("Camera snapshot not ready: "+e.getMessage());}
+        if(!read.stamps().equals(s.files)){
+            Region check=new Region();
+            System.arraycopy(s.chunks,0,check.chunks,0,s.chunks.length);
+            read.decode(check,s.files);
             check.updateHeights();
             String[] keys=Sunlight.keys(check);
             for(var t:areas)if(!keys[t.id()].equals(t.key()))
                 throw new SourceChanged("World changed at tile "+t.id()+", deferring stale samples");
         }
-        for(var entry:stamps.entrySet())if(!Atlas.stamp(entry.getKey()).equals(entry.getValue()))
-            throw new SourceChanged("New save while comparing camera inputs");
-        return stamps;
+        return read;
+    }
+    static Map<Path,Atlas.Stamp> verified(Snapshot s,List<Survey.Area> areas)throws IOException{
+        return read(s,areas,false).stamps();
     }
     static Quads[] meshes(Region blocks,Quads.Grid grid,Survey.Area t){
         int x=t.x()-Region.X,z=t.z()-Region.Z,w=t.w(),d=t.d();
@@ -135,14 +160,10 @@ final class ShaderQueue implements Runnable,AutoCloseable {
         if(batch.isEmpty())return;
         long start=System.nanoTime();
         var views=Survey.sequence(batch);
-        if(views.size()>128&&batch.size()>1){
-            batch.remove(1);views=Survey.sequence(batch);
-        }
         cursor=(batch.get(batch.size()-1).area().id()+1)%snap.tiles.length;
         RenderHost.status(home,"Queue "+snap.pending.size()+", preparing "+ids(batch)+", "+views.size()+" cameras");
         try(var job=new RenderHost.Session(home)){
-            var sources=verified(snap,batch.stream().map(Survey.Selection::area).toList());
-            host.prepare(job,sources,views);
+            host.prepare(job,read(snap,batch.stream().map(Survey.Selection::area).toList(),true),views);
             Atlas.checkpoint();
             host.capture(job,views,failures);
             Atlas.checkpoint();
