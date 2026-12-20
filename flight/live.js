@@ -1,4 +1,4 @@
-import {Renderer,manifest,liveRoot} from './atlas/gpu.js?v=12'
+import {Renderer,manifest,liveRoot} from './atlas/gpu.js?v=13'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 
@@ -135,6 +135,7 @@ export async function live(progress,adapter){
   async function sync(){
     if(!liveRoot||failed||syncing||!playing||!visible||document.hidden||renderer.partial)return
     syncing=true
+    renderer.syncDisplays()
     try{
       const next=await manifest(renderer.version,liveRoot)
       if(!next||failed||!playing||!visible||document.hidden)return

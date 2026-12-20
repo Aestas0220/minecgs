@@ -1,3 +1,4 @@
+import {displays,drawDisplays} from './displays.js?v=13';
 import {GPUClock} from './timing.js';
 import {frame, visibility, clamp} from './camera.js?v=6';
 import {materials,blockSheet} from './materials.js';
@@ -148,10 +149,11 @@ export class Renderer {
     context.configure({device,format,alphaMode:'opaque'});
     this.context=context;
     const [code,response]=await Promise.all([
-      fetch(new URL('./terrain.wgsl?v=10',import.meta.url)).then(r=>r.text()),
+      fetch(new URL('./terrain.wgsl?v=13',import.meta.url)).then(r=>r.text()),
       fetch(new URL('./seus-sky.webp',import.meta.url))
     ]);
     const shader=device.createShaderModule({code});
+    this.terrainModule=shader;this.canvasFormat=format;
     const problems=(await shader.getCompilationInfo()).messages.filter(m=>m.type==='error');
     if(problems.length)throw Error(problems.map(m=>m.lineNum+' '+m.message).join('\n'));
     this.pipeline=await device.createRenderPipelineAsync({
@@ -368,6 +370,7 @@ export class Renderer {
       setTimeout(this.requestFrame,15500);
     }).finally(()=>{if(this.loadingSun===v)this.loadingSun=null;});
   }
+  syncDisplays(){return displays(this,indexFile,liveRoot||dataRoot);}
   async refresh(m,first=false,report=()=>{}){
     const opening=first&&m.opening;
     const expanding=this.partial&&m.version===this.version;
@@ -685,6 +688,7 @@ export class Renderer {
     }
     // Draw only the untouched depth samples. The sky never replaces a far tile.
     pass.setPipeline(this.sky);pass.setBindGroup(0,this.skyBindings);pass.draw(3);
+    drawDisplays(this,pass);
     pass.end();
     this.clock.resolve(encoder,slot);
     d.queue.submit([encoder.finish()]);

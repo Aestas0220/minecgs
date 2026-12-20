@@ -15,6 +15,7 @@ struct View {
 @group(0) @binding(7) var cloudSampler: sampler;
 @group(0) @binding(8) var daylight: texture_2d<f32>;
 @group(0) @binding(9) var blockSheet: texture_2d<f32>;
+@group(0) @binding(10) var labels: texture_2d<f32>;
 @group(1) @binding(0) var<storage,read> patchOffsets: array<u32>;
 @group(1) @binding(1) var patches: texture_2d<f32>;
 
@@ -195,6 +196,44 @@ fn blockSample(cell:vec2i,coord:vec2f,scale:f32)->vec4f{
   let edge=exp2(ceil(mip))*.03125;
   let st=(vec2f(cell)+clamp(coord,vec2f(edge),vec2f(1.-edge)))/32.;
   return textureSampleLevel(blockSheet,blockSampler,st,mip);
+}
+
+struct DisplayOut {
+  @builtin(position) position:vec4f,
+  @location(0) uv:vec2f,
+  @location(1) @interpolate(flat) material:vec3f,
+}
+@vertex fn displayVS(@builtin(vertex_index) i:u32,@location(0) base:vec4f,
+  @location(1) start:vec4f,@location(2) u:vec4f,@location(3) v:vec4f,@location(4) rect:vec4f)->DisplayOut{
+  let corner=vec2f(f32(i&1u),f32(i>>1u));
+  var offset=start.xyz+u.xyz*corner.x+v.xyz*corner.y;
+  if(base.w>.5){
+    let look=normalize(transpose(view.proj)[3].xyz);
+    let right=normalize(vec3f(look.z,0.,-look.x)+vec3f(.00001,0.,0.));
+    let up=cross(look,right);
+    if(base.w>2.5){offset=mat3x3f(right,up,look)*offset;}
+    else if(base.w<1.5){offset=mat3x3f(right,vec3f(0.,1.,0.),cross(right,vec3f(0.,1.,0.)))*offset;}
+    else{offset=vec3f(offset.x,offset.y*up.y+offset.z*look.y,offset.z*up.y-offset.y*look.y);}
+  }
+  return DisplayOut(view.proj*vec4f(base.xyz+offset,1.),rect.xy+corner*rect.zw,vec3f(start.w,u.w,v.w));
+}
+@fragment fn displayFS(in:DisplayOut)->@location(0) vec4f{
+  let span=max(length(dpdx(in.uv)),length(dpdy(in.uv)));
+  let rgb=u32(in.material.y);
+  var col=vec4f(vec3f(vec3u(rgb>>16u,(rgb>>8u)&255u,rgb&255u))/255.,1.);
+  if(in.material.x<0.){
+    col=textureSampleLevel(labels,blockSampler,in.uv,0.);
+  }else if(view.eye.w>.5){
+    let style=u32(in.material.x);
+    let id=style&511u;
+    if(id!=0u){
+      let cell=vec2i(i32(id%32u),i32(id/32u));
+      col=blockSample(cell,clamp(in.uv,vec2f(0.),vec2f(.99999)),max(span,.0001));
+    }
+  }
+  if(col.a<.035){discard;}
+  let shaded=distanceFog(col.rgb,1./in.position.w);
+  return vec4f(mix(shaded,col.rgb,clamp(in.material.z/15.,0.,1.)),col.a);
 }
 
 fn lightAt(p:vec2f,box:vec4f)->vec3f {

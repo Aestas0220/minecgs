@@ -21,7 +21,7 @@ PICTURES = """gate gate-tall court clock school gallery gallery-10 gallery-68 we
 senior track aerial evenfall night lights return plan""".split()
 PICTURES += [f'plate-{i:02d}{suffix}' for i in range(1, 17) for suffix in ('', '-sm')]
 THUMBNAILS = "gate court portico clock gallery west senior track aerial doorway".split()
-CLIENT = """index.html app.js atlas.css gpu.js decode.js unpack.js timing.js materials.js
+CLIENT = """index.html app.js atlas.css gpu.js displays.js decode.js unpack.js timing.js materials.js
 terrain.wgsl camera.js plan.html plan.js seus-sky.webp""".split()
 
 

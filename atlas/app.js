@@ -1,4 +1,4 @@
-import {Renderer,manifest,liveRoot} from './gpu.js?v=12';
+import {Renderer,manifest,liveRoot} from './gpu.js?v=13';
 import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);
@@ -285,6 +285,7 @@ new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible)
 async function check(){
   if((snapshot&&!liveRoot)||!visible||document.hidden||!ready||stopped||test||refreshing)return;
   refreshing=true;
+  renderer.syncDisplays();
   try{
     const next=await manifest(renderer.version,liveRoot);
     if(next){
@@ -298,6 +299,7 @@ async function check(){
 }
 async function main(){
   const [m]=await Promise.all([manifest(),renderer.init()]);
+  renderer.syncDisplays();
   await renderer.refresh(m);
   recordBake(m);
   snapshot=/^\d{4}\.\d{2}\.\d{2}$/.test(m.edition)?m.edition:'';
