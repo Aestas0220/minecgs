@@ -186,7 +186,7 @@ export class Renderer {
     this.mip=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vert'},
       fragment:{module,entryPoint:'frag',targets:[{format:'rgba8unorm'}]}});
   }
-  async texture(file,root=this.pool.root){
+  async texture(file,root=this.pool.root,keep=[]){
     const response=await fetch(this.pool.url(file,root),{cache:'force-cache',signal:AbortSignal.timeout(60000)});
     if(!response.ok)throw Error('Texture '+response.status);
     const blob=await response.blob();
@@ -197,10 +197,16 @@ export class Renderer {
     if(img.width!==2048||img.height!==2048){img.close();throw Error('Unexpected texture size');}
     const d=this.device;
     const tex=d.createTexture({size:[2048,2048],format:'rgba8unorm',mipLevelCount:10,
-      usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
+      usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
     d.queue.copyExternalImageToTexture({source:img},{texture:tex},[2048,2048]);
     img.close();
     const cmd=d.createCommandEncoder();
+    // Keep measured roofs and overview pixels together with their original
+    // geometry. Regenerate the mip chain only after stitching the full surface.
+    for(const {x,z,w,d:depth} of keep){
+      const origin=[x,z];
+      cmd.copyTextureToTexture({texture:this.surface,origin},{texture:tex,origin},[w,depth]);
+    }
     const view=i=>tex.createView({baseMipLevel:i,mipLevelCount:1});
     for(let i=1;i<10;i++){
       const bind=d.createBindGroup({layout:this.mip.getBindGroupLayout(0),entries:[
@@ -215,8 +221,8 @@ export class Renderer {
     const raw=data.mesh||data;
     return {gpu:this.buffer(raw),ranges:data.ranges,order:withPage?data.order:null,bytes:raw.byteLength+(withPage&&data.order?data.order.byteLength:0)};
   }
-  buffer(data){
-    const buffer=this.device.createBuffer({size:Math.max(bytesPerQuad,data.byteLength),usage:GPUBufferUsage.VERTEX,mappedAtCreation:true});
+  buffer(data,copy=false){
+    const buffer=this.device.createBuffer({size:Math.max(bytesPerQuad,data.byteLength),usage:GPUBufferUsage.VERTEX|(copy?GPUBufferUsage.COPY_SRC:0),mappedAtCreation:true});
     new Uint8Array(buffer.getMappedRange()).set(new Uint8Array(data));
     buffer.unmap();
     return buffer;
@@ -273,7 +279,7 @@ export class Renderer {
       if(item){
         item.last=this.frameID;
         entry.page=item.page;
-      }else if(!this.suspend&&entry.tile===this.tiles[entry.tile.id]){
+      }else if(!this.suspend&&entry.tile===this.bakedTiles[entry.tile.id]){
         pending++;
         if(this.pageFlight<2&&this.flight<5)this.requestPage(entry.tile,entry.order);
       }
@@ -383,12 +389,29 @@ export class Renderer {
     const needSun=this.sunReady||this.loadingSun;
     const changeVanilla=this.vanillaFile!==m.vanilla;
     const changeSheet=this.sheetFile!==m.patterns;
+    // The provisional mesh is useful for Vanilla immediately. For the three
+    // lit modes replace each complete tile only when its capture is ready.
+    const pending=new Set(m.unlit);
+    const keep=new Set();
+    if(!opening&&!this.partial&&this.bakedTiles&&this.format>=3&&m.format>=3&&!changeSheet){
+      for(const id of pending)if(this.bakedTiles[id].measured)keep.add(id);
+    }
+    for(const t of tiles)t.measured=!pending.has(t.id);
+    let bakedCount=0;
+    const bakedTiles=keep.size?tiles.map(t=>{
+      const src=keep.has(t.id)?this.bakedTiles[t.id]:t;
+      const offset=bakedCount;
+      bakedCount+=src.n;
+      return {...src,offset};
+    }):tiles;
+    const replaceSurface=this.textureFile!==source.texture||
+      keep.size!==(this.kept?.size??0)||[...keep].some(id=>!this.kept.has(id));
     // Stage the focus first. Near-to-far draw order can put all six
     // requests at the bottom of the screen, well outside the subject.
     const near=[];
     if(this.version&&!expanding)for(const {tile,lod} of [...this.drawList].sort((a,b)=>a.score-b.score)){
       if(!lod)continue;
-      const next=tiles[tile.id],fine=lod===2;
+      const next=(this.sunlit?bakedTiles:tiles)[tile.id],fine=lod===2;
       const key=fine?next.high:next.mid;
       if(this.cache.has(key))continue;
       near.push(this.pool.request(key,fine?next.hn:next.mn,null,null,m.root)
@@ -397,7 +420,7 @@ export class Renderer {
     }
     const results=await Promise.allSettled([
       this.baseFile===source.base?null:this.pool.request(source.base,offset,parts,null,m.root).then(data=>{report(22);return data;}),
-      this.textureFile===source.texture?null:this.texture(source.texture,m.root).then(tex=>{report(24);return tex;}),
+      !replaceSurface?null:this.texture(source.texture,m.root,[...keep].map(id=>tiles[id])).then(tex=>{report(24);return tex;}),
       !changeSun?null:needSun?this.sun(m.light,m.root):this.device.createTexture({size:[1,1],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}),
       changeVanilla&&this.vanilla&&m.vanilla?this.texture(m.vanilla,m.root):null,
       changeSheet&&this.sheet&&m.patterns?this.pool.request(m.patterns,512*512*4,null,null,m.root):null,
@@ -409,7 +432,20 @@ export class Renderer {
       throw failure.reason;
     }
     const tex=surface.value||this.surface;
-    const base=geometry.value?this.buffer(geometry.value):this.base;
+    const base=geometry.value?this.buffer(geometry.value,true):this.base;
+    let bakedBase=base;
+    if(keep.size){
+      bakedBase=this.device.createBuffer({size:Math.max(1,bakedCount)*bytesPerQuad,
+        usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+      const cmd=this.device.createCommandEncoder();
+      for(const {id,offset,n} of bakedTiles){
+        if(!n)continue;
+        const old=keep.has(id);
+        const src=(old?this.bakedTiles:tiles)[id];
+        cmd.copyBufferToBuffer(old?this.bakedBase:base,src.offset*bytesPerQuad,bakedBase,offset*bytesPerQuad,n*bytesPerQuad);
+      }
+      this.device.queue.submit([cmd.finish()]);
+    }
     for(const {value:{key,fine,data}} of meshes){
       if(this.cache.has(key))continue;
       const item=this.mesh(data,fine);
@@ -428,11 +464,11 @@ export class Renderer {
     // and lighting page. Never attach an old UV table to the new geometry.
     // The camera may have moved while the new resources were downloading.
     // Carry over the latest LOD hysteresis, not the value at request time.
-    if(this.tiles)for(const tile of tiles)tile.lod=this.tiles[tile.id]?.lod||0;
+    if(this.tiles)for(const tile of tiles)tile.lod=bakedTiles[tile.id].lod=this.tiles[tile.id]?.lod||0;
     this.retained.clear();
-    if(!expanding&&!changeSheet&&this.format===m.format){
+    if(!expanding&&!changeSheet&&this.format===m.format&&this.lastSunlit===this.sunlit){
       for(const {tile,lod} of this.drawList){
-        const next=tiles[tile.id];
+        const next=(this.sunlit?bakedTiles:tiles)[tile.id];
         if(lod&&(lod===2?tile.high!==next.high:tile.mid!==next.mid))
           this.retained.set(tile.id,{tile,lod});
       }
@@ -445,12 +481,13 @@ export class Renderer {
       this.loadingVanilla=null;
     }
     if(tex!==this.surface)this.surface?.destroy();
+    if(this.bakedBase!==this.base)this.bakedBase?.destroy();
     if(base!==this.base)this.base?.destroy();
     if(changeSun){
       this.shadow?.destroy();
       Object.assign(this,{shadow:sun.value,sunReady:!!needSun,loadingSun:null,sunFile:m.light,retrySunAt:0});
     }
-    Object.assign(this,{surface:tex,base,tiles,version:m.version,format:m.format,partial:!!opening,
+    Object.assign(this,{surface:tex,base,tiles,bakedBase,bakedTiles,kept:keep,version:m.version,format:m.format,partial:!!opening,
       baseFile:source.base,textureFile:source.texture});
     this.bindings=this.bind(tex,this.shadow);
     this.vanillaBindings=this.vanilla?this.bind(this.vanilla,this.shadow):null;
@@ -462,6 +499,7 @@ export class Renderer {
     }
     this.plains=m.plains===true&&m.slots<=512;
     this.highMeshes=new Set(tiles.map(t=>t.high));
+    for(const id of keep)this.highMeshes.add(bakedTiles[id].high);
     this.failures.clear();
     this.canvas.dataset.version=m.version;
     this.requestFrame();
@@ -499,7 +537,7 @@ export class Renderer {
   // before the intermediate scenery competes with it for network slots.
   focus(camera) {
     if(!this.tiles||this.mode==='base'||this.suspend||this.flight>=6)return;
-    const tile=this.tiles.find(t=>camera.x>=t.x&&camera.x<t.x+t.w&&camera.z>=t.z&&camera.z<t.z+t.d);
+    const tile=(this.sunlit?this.bakedTiles:this.tiles).find(t=>camera.x>=t.x&&camera.x<t.x+t.w&&camera.z>=t.z&&camera.z<t.z+t.d);
     if(!tile)return;
     const f=frame(camera,this.canvas.width,this.canvas.height);
     const dist=this.distance(f,tile);
@@ -539,7 +577,9 @@ export class Renderer {
       Object.assign(item,this.mesh(buffer,this.highMeshes.has(item.key)));
       uploads+=(buffer.mesh||buffer).byteLength;this.cacheBytes+=item.bytes;
     }
-    for(const tile of this.tiles){
+    if(this.lastSunlit!==this.sunlit)this.retained.clear();
+    this.lastSunlit=this.sunlit;
+    for(const tile of this.sunlit?this.bakedTiles:this.tiles){
       const depth=visibility(f,tile);
       if(!depth){
         if(this.retained.size)this.retained.delete(tile.id);
@@ -547,7 +587,7 @@ export class Renderer {
       }
       const dist=this.distance(f,tile);
       let lod=this.detail(f,tile,dist);
-      tile.lod=lod;
+      tile.lod=this.tiles[tile.id].lod=lod;
       const score=lod?this.priority(f,tile,dist):Infinity;
       let item=null,shown=tile;
       if(lod>0){
@@ -620,7 +660,7 @@ export class Renderer {
     for(const {tile:t,lod,gpu,page,ranges} of this.drawList){
       const count=lod===2?t.hn:lod===1?t.mn:t.n;
       if(!count)continue;
-      const buffer=lod?gpu:this.base;
+      const buffer=lod?gpu:this.sunlit?this.bakedBase:this.base;
       const group=page?.group||this.emptyPage.group;
       if(group!==lastPage){pass.setBindGroup(1,group);lastPage=group;}
       if(last!==buffer){pass.setVertexBuffer(0,buffer);last=buffer;}

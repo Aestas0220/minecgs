@@ -30,6 +30,13 @@ nav{right:var(--pad);top:50%;transform:translateY(-50%);flex-direction:column;ga
 nav span{height:1px;width:26px;background:var(--edge)}
 #north{color:#a74936}
 footer{left:var(--pad);bottom:var(--pad)}
+#bake{display:block;bottom:calc(100% + 9px);left:0;width:min(310px,calc(100vw - 85px));padding:12px 14px;font-size:12px;pointer-events:none}
+#bake>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#bake>div:last-child{color:var(--soft);font-size:11px}
+#bake progress{display:block;appearance:none;border:0;border-radius:6px;background:var(--edge);width:100%;height:4px;overflow:hidden;margin:9px 0}
+#bake progress::-webkit-progress-bar{background:transparent}
+#bake progress::-webkit-progress-value{background:var(--soft)}
+#bake progress::-moz-progress-bar{background:var(--soft)}
 #help{font:600 19px Source,serif}
 a{font-size:12px;color:var(--soft);padding:0 12px}
 #guide{bottom:calc(var(--pad) + 62px);left:var(--pad);padding:14px 18px;max-width:min(320px,calc(100% - 92px));line-height:1.85;font-size:13px;white-space:pre-line}

@@ -1,4 +1,4 @@
-import {Renderer,manifest,liveRoot} from './gpu.js?v=11';
+import {Renderer,manifest,liveRoot} from './gpu.js?v=12';
 import {presets,placeLabels,pose,ground,extent,clamp,wrap} from './camera.js?v=6';
 
 const $=id=>document.getElementById(id);
@@ -13,6 +13,40 @@ const hosts=[location.origin,'https://minecgs.com','https://www.minecgs.com'];
 const referrer=document.referrer&&new URL(document.referrer).origin;
 let host=hosts.includes(referrer)?referrer:null;
 let snapshot='';
+let bake,showUntil=0,hideTimer;
+// The current server publishes pending IDs. Count actual completions, not
+// just changes in queue length (edits can add work between two polls).
+function recordBake(m){
+  const missing=new Set(m.unlit||[]),now=Date.now();
+  if(!missing.size){bake=null;showBake();return;}
+  if(!bake)bake={start:now,last:now,done:0,missing};
+  for(const id of bake.missing)if(!missing.has(id)){bake.done++;bake.last=now;}
+  bake.missing=missing;
+  bake.eta=m.bakeSeconds;
+  showBake();
+}
+function showBake(ms=0){
+  const el=$('bake'),now=Date.now();
+  if(ms)showUntil=now+ms;
+  el.hidden=!bake||now>=showUntil||!$('guide').hidden;
+  if(el.hidden)return;
+  const n=bake.missing.size;
+  // Before observing enough batches, use the legacy worker's measured
+  // single-GPU throughput. A server estimate takes precedence when present.
+  const observed=(now-bake.start)/1000;
+  const seconds=Number.isFinite(bake.eta)&&bake.eta>0?bake.eta:
+    n*(bake.done>=3&&observed>=90?observed/bake.done:Math.min(105,65+80/n));
+  const minutes=Math.ceil(seconds/60);
+  const duration=minutes>=60?(Math.ceil(minutes/30)/2)+t(' 小时',' h'):minutes+t(' 分钟',' min');
+  $('bake-time').textContent=now-bake.last>600000?t('等待进度更新','Awaiting progress'):
+    t('预计还需 ','About ')+duration+t('',' left');
+  $('bake-progress').value=240-n;
+  $('bake-count').textContent=t('已烘焙 ','Baked ')+(240-n)+' / 240';
+  $('bake-mode').textContent=$('lighting').value==='vanilla'?t('Vanilla 无需等待','Vanilla is live'):
+    t('待更新区保留上次光影','Previous bake in pending areas');
+  clearTimeout(hideTimer);
+  hideTimer=setTimeout(()=>{el.hidden=true;},showUntil-now);
+}
 function send(type){
   if(embedded&&host&&!test)parent.postMessage({type:'minecgs:'+type,place:$('place').value||initial},host);
 }
@@ -48,6 +82,7 @@ $('text').textContent=t('正在载入校园','Loading campus');
 if(selection)$('place').value=selection;
 if(mode)$('quality').value=mode;
 if(lighting)$('lighting').value=lighting;
+showBake();
 }
 language();
 if(embedded)window.addEventListener('message',e=>{
@@ -97,9 +132,13 @@ function lighting(){
 lighting();
 $('lighting').onchange=()=>{
   lighting();
+  showBake(7000);
   try{localStorage.setItem('minecgs:atlas:lighting',$('lighting').value);}catch{}
   invalidate();
 };
+for(const event of ['pointerdown','focus','pointerenter','click','keydown'])
+  $('lighting').addEventListener(event,()=>showBake(7000));
+canvas.addEventListener('pointerdown',()=>{showUntil=0;showBake();});
 function invalidate(){
   if(!stopped&&ready&&!scheduled&&visible&&!document.hidden)scheduled=requestAnimationFrame(render);
 }
@@ -228,6 +267,7 @@ canvas.addEventListener('keydown',e=>{
 });
 $('help').onclick=()=>{
   $('guide').hidden=!$('guide').hidden;
+  showBake();
   $('help').setAttribute('aria-expanded',String(!$('guide').hidden));
 };
 $('home').onclick=()=>visit('campus');
@@ -247,7 +287,10 @@ async function check(){
   refreshing=true;
   try{
     const next=await manifest(renderer.version,liveRoot);
-    if(next)await renderer.refresh(next);
+    if(next){
+      recordBake(next);
+      await renderer.refresh(next);
+    }
     if(snapshot){snapshot='';language();}
   }
   catch(err){console.warn('Keeping previous map',err);}
@@ -256,6 +299,7 @@ async function check(){
 async function main(){
   const [m]=await Promise.all([manifest(),renderer.init()]);
   await renderer.refresh(m);
+  recordBake(m);
   snapshot=/^\d{4}\.\d{2}\.\d{2}$/.test(m.edition)?m.edition:'';
   if(snapshot)language();
   ready=true;

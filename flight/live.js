@@ -1,4 +1,4 @@
-import {Renderer,manifest,liveRoot} from './atlas/gpu.js?v=11'
+import {Renderer,manifest,liveRoot} from './atlas/gpu.js?v=12'
 import {origin} from './atlas/camera.js?v=6'
 import {route} from './route.js'
 

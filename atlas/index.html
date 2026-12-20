@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light dark">
   <title>MineCGS Atlas · 校园地图</title>
   <link rel="icon" href="../favicon.png">
-  <link rel="stylesheet" href="./atlas.css">
-  <script type="module" src="./app.js?v=11"></script>
+  <link rel="stylesheet" href="./atlas.css?v=12">
+  <script type="module" src="./app.js?v=12"></script>
 </head>
 <body>
   <canvas tabindex="0" aria-label="校园三维地图" aria-describedby="guide"></canvas>
@@ -30,7 +30,12 @@
   <footer class="panel">
     <button id="help" aria-expanded="false" aria-controls="guide" data-tip="help">?</button>
     <label class="choose"><select id="quality" aria-label="渲染精度"></select></label>
-    <label class="choose"><select id="lighting" aria-label="光照风格"></select></label>
+    <label class="choose"><select id="lighting" aria-label="光照风格" aria-describedby="bake"></select></label>
+    <div id="bake" class="panel" role="status" hidden>
+      <div><strong>SEUS</strong><span id="bake-time"></span></div>
+      <progress id="bake-progress" max="240"></progress>
+      <div><span id="bake-count"></span><span id="bake-mode"></span></div>
+    </div>
   </footer>
   <div id="guide" class="panel" hidden></div>
   <div id="ruler"><span></span><i></i></div>
